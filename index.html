@@ -255,6 +255,9 @@
             <span>📖</span> 错题自动收集本
           </h3>
           <div class="flex gap-1.5 flex-wrap justify-end">
+            <button id="toggle-mistake-answers-btn" onclick="toggleMistakeAnswers()" class="bg-gray-100 hover:bg-gray-200 text-gray-600 text-[11px] px-2.5 py-1.5 rounded-lg font-bold transition">
+              👁 显示答案解析
+            </button>
             <button id="photo-recognize-btn" onclick="document.getElementById('paper-photo-input').click()" class="bg-purple-500 hover:bg-purple-600 disabled:opacity-50 text-white text-[11px] px-2.5 py-1.5 rounded-lg font-bold shadow transition">
               📷 拍照识别错题
             </button>
@@ -320,7 +323,7 @@
     const DEFAULT_MASTER_KEY = "$2a$10$z.bkMrpAmXGkRtj/YgBVyOGX2vzchhej/q2TCZznPaWUsSczskr5u";
 
     // 版本信息：每次部署前更新（版本规则见 CLAUDE.md）
-    const APP_VERSION = 'v1.2.0';
+    const APP_VERSION = 'v1.2.1';
     const APP_RELEASED_AT = '2026-12-18';
 
     // 试卷拍照识别配置（仅保存在本机 localStorage，不写入 appState，避免密钥同步到云端/备份）
@@ -443,6 +446,8 @@
     let photoReviewItems = [];
     let photoPreviewUrl = '';
     let photoRecognizing = false;
+    let photoReviewShowAnswers = false;
+    let showMistakeAnswers = false;
 
     let appState = {
       score: 0,
@@ -698,6 +703,10 @@
       const mList = document.getElementById('mistakes-list');
       const startTestBtn = document.getElementById('start-mistake-test-btn');
       const printMistakesBtn = document.getElementById('print-mistakes-btn');
+      const toggleAnswersBtn = document.getElementById('toggle-mistake-answers-btn');
+      if (toggleAnswersBtn) {
+        toggleAnswersBtn.innerText = showMistakeAnswers ? '🙈 隐藏答案解析' : '👁 显示答案解析';
+      }
 
       if (appState.mistakes.length === 0) {
         mList.innerHTML = `<p class="text-gray-400 italic">太棒了，目前没有累积的错题！</p>`;
@@ -715,8 +724,10 @@
               </div>
               <button onclick="removeMistake(${i})" class="text-gray-400 hover:text-red-600 text-[11px] whitespace-nowrap" title="从错题本删除">删除</button>
             </div>
-            ${getQuestionKind(m) === 'fill' ? `<div class="text-green-700 mt-1">参考答案: ${escapeHtml(getReferenceAnswers(m).join(' / ') || '见解析')}</div>` : ''}
-            <div class="text-gray-500 mt-1">解析: ${escapeHtml(m.parse)}</div>
+            ${showMistakeAnswers ? `
+              ${getQuestionKind(m) === 'fill' ? `<div class="text-green-700 mt-1">参考答案: ${escapeHtml(getReferenceAnswers(m).join(' / ') || '见解析')}</div>` : ''}
+              <div class="text-gray-500 mt-1">解析: ${escapeHtml(m.parse)}</div>
+            ` : ''}
           </div>
         `).join('');
       }
@@ -1180,7 +1191,7 @@
         else type = 'other';
         const parseText = String(item.parse || item.explanation || item.analysis || '').trim() || '暂无解析，请结合原题认真复习。';
 
-        // 填空题/计算题等：保留原题型，仅保存参考答案
+        // 优先按选择题解析；模型若仍返回纯填空（没有可用选项），则作为兼容回退保留
         let answers = item.answers !== undefined ? item.answers : (item.answer !== undefined ? item.answer : item.correctAnswer);
         if (typeof answers === 'string') answers = [answers];
         if (!Array.isArray(answers)) answers = [];
@@ -1188,8 +1199,6 @@
           if (a && typeof a === 'object') return String(a.text || a.content || a.answer || '').trim();
           return String(a == null ? '' : a).trim();
         }).filter(Boolean).slice(0, 10);
-        const kindRaw = String(item.kind || item.questionType || item.question_type || '').trim().toLowerCase();
-        const wantsFill = /fill|blank|填空|计算|解答|简答|默写|问答|应用/.test(kindRaw);
 
         let opts = item.options || item.choices;
         if (typeof opts === 'string') opts = opts.split(/\r?\n+/);
@@ -1199,23 +1208,24 @@
           return String(o == null ? '' : o).trim();
         }).filter(Boolean).slice(0, 5);
 
-        const useFill = answers.length > 0 && (wantsFill || opts.length < 2);
-        if (useFill) {
+        if (opts.length >= 2) {
+          const labeled = opts.map((o, i) => `${labels[i]}. ${o.replace(/^[A-Fa-f][.．、:：)]\s*/, '')}`);
+          let ans = item.ans !== undefined ? item.ans : (item.answer !== undefined ? item.answer : item.correct);
+          if (typeof ans === 'string') {
+            const t = ans.trim();
+            const letter = t.match(/^[A-Fa-f](?![A-Za-z])/);
+            if (letter) ans = labels.indexOf(letter[0].toUpperCase());
+            else ans = parseInt(t, 10);
+          }
+          ans = Number(ans);
+          if (Number.isInteger(ans) && ans >= 0 && ans < labeled.length) {
+            out.push({ kind: 'choice', q, options: labeled, ans, parse: parseText, type });
+            return;
+          }
+        }
+        if (answers.length > 0) {
           out.push({ kind: 'fill', q, options: [], ans: -1, answers, parse: parseText, type });
-          return;
         }
-        if (opts.length < 2) return;
-        opts = opts.map((o, i) => `${labels[i]}. ${o.replace(/^[A-Fa-f][.．、:：)]\s*/, '')}`);
-        let ans = item.ans !== undefined ? item.ans : (item.answer !== undefined ? item.answer : item.correct);
-        if (typeof ans === 'string') {
-          const t = ans.trim();
-          const letter = t.match(/^[A-Fa-f](?![A-Za-z])/);
-          if (letter) ans = labels.indexOf(letter[0].toUpperCase());
-          else ans = parseInt(t, 10);
-        }
-        ans = Number(ans);
-        if (!Number.isInteger(ans) || ans < 0 || ans >= opts.length) return;
-        out.push({ kind: 'choice', q, options: opts, ans, parse: parseText, type });
       });
       return out.slice(0, 10);
     }
@@ -1224,15 +1234,19 @@
       const prompt = [
         '这是一张小学二年级学生的纸质试卷或作业照片。请找出其中所有做错的题目。',
         '判断依据：1) 老师用红笔打的叉、圈、问号、扣分或写出的正确答案；2) 如果看不清老师批改，请你自己重新解答并与孩子的作答比较，答错、漏答或空着没做的都算错题；3) 全部做对或无法辨认时返回空数组。',
-        '请保留错题原本的题型，不要都改成选择题，分两种输出：',
-        '- 选择题/判断题：kind 为 "choice"，给出 options 数组（保留原题的选项内容，格式如 "A. 选项内容"；判断题可用 "A. 对" 和 "B. 错"），ans 是正确选项在 options 中的下标（0 开始的整数，不要写字母）。',
-        '- 填空题、计算题、默写、连线、看图写话、简答等：kind 为 "fill"，q 中保留完整题干和填空横线（用 ____ 表示），answer 为参考答案数组（列出可接受的多种写法，如 ["54厘米","54cm"]；一题多个空时每个空一个元素并保持顺序），不要编造选项。',
-        '每道题还需要：',
+        '请把每道错题都整理成适合二年级学生重测的单项选择题（不要输出填空题）：',
+        '- 原题是选择题：保留原题选项内容，格式如 "A. 选项内容"；',
+        '- 原题是填空题、计算题、默写、连线、看图写话、简答等：保留原题干和填空横线（用 ____ 表示），把它改编成四选一选择题，给出恰好 1 个正确选项和 3 个合理的错误选项（干扰项要贴近二年级常见错误，数学题请确保计算正确）；',
+        '- 判断题可用两个选项："A. 对" 和 "B. 错"。',
+        '每道题输出：',
+        '- kind：固定为 "choice"',
         '- type：学科，math 表示数学，chinese 表示语文，其他用 other',
         '- q：题干，保留原题的关键条件和数字，不要带题号',
+        '- options：选项数组（2~4 个，四选一优先），格式如 "A. 选项内容"',
+        '- ans：正确选项在 options 中的下标（0 开始的整数，0 代表 A），不要写字母',
         '- parse：简短解析，可以注明孩子原来的错误答案或老师批改情况',
         '最多返回 10 道题。只输出一个 JSON 数组，不要输出解释或 Markdown 代码块。格式示例：',
-        '[{"kind":"choice","type":"math","q":"计算 23 + 45 的结果","options":["A. 68","B. 58","C. 78","D. 63"],"ans":0,"parse":"个位 3+5=8，十位 2+4=6，所以是 68。"},{"kind":"fill","type":"chinese","q":"遥知不是雪，____。","answer":["为有暗香来"],"parse":"王安石《梅花》名句。"}]',
+        '[{"kind":"choice","type":"chinese","q":"遥知不是雪，____。","options":["A. 为有暗香来","B. 春风吹又生","C. 处处闻啼鸟","D. 粒粒皆辛苦"],"ans":0,"parse":"王安石《梅花》名句。"}]',
         '没有错题时只输出 []。'
       ].join('\n');
       const base = cfg.baseUrl.replace(/\/+$/, '');
@@ -1298,11 +1312,32 @@
     function cancelPhotoReview() {
       photoReviewItems = [];
       photoPreviewUrl = '';
+      photoReviewShowAnswers = false;
       const area = document.getElementById('paper-recognition-area');
       if (area) {
         area.classList.add('hidden');
         area.innerHTML = '';
       }
+    }
+
+    function verifyParentPinForAnswers() {
+      const input = prompt('🔒 查看答案和解析需要家长权限，请输入家长管理密码：', '');
+      if (input === null) return false;
+      if (input.trim() === (appState.parentPin || '8888')) return true;
+      alert('❌ 密码错误，无法查看答案和解析。');
+      return false;
+    }
+
+    function toggleMistakeAnswers() {
+      if (!showMistakeAnswers && !verifyParentPinForAnswers()) return;
+      showMistakeAnswers = !showMistakeAnswers;
+      renderState();
+    }
+
+    function togglePhotoReviewAnswers() {
+      if (!photoReviewShowAnswers && !verifyParentPinForAnswers()) return;
+      photoReviewShowAnswers = !photoReviewShowAnswers;
+      renderPhotoReview();
     }
 
     async function recognizePaperPhoto(event) {
@@ -1324,6 +1359,7 @@
 
       photoReviewItems = [];
       photoPreviewUrl = '';
+      photoReviewShowAnswers = false;
       photoRecognizing = true;
       const btn = document.getElementById('photo-recognize-btn');
       if (btn) btn.disabled = true;
@@ -1382,7 +1418,10 @@
               <p class="text-xs font-bold text-blue-800">📷 识别到 ${photoReviewItems.length} 道错题，请勾选确认后加入错题本</p>
               <p class="text-[11px] text-blue-500 mt-0.5">加入后会出现在错题本中，可正常参加错题重测和打印。</p>
             </div>
-            <button onclick="cancelPhotoReview()" class="text-[11px] text-gray-500 hover:text-gray-800 underline whitespace-nowrap">取消</button>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="togglePhotoReviewAnswers()" class="text-[11px] text-blue-600 hover:text-blue-800 underline whitespace-nowrap">${photoReviewShowAnswers ? '🙈 隐藏答案解析' : '👁 显示答案解析'}</button>
+              <button onclick="cancelPhotoReview()" class="text-[11px] text-gray-500 hover:text-gray-800 underline whitespace-nowrap">取消</button>
+            </div>
           </div>
           ${photoPreviewUrl ? `<img src="${photoPreviewUrl}" alt="试卷照片预览" class="max-h-36 rounded-lg border border-blue-200 bg-white">` : ''}
           <div class="space-y-2 max-h-72 overflow-y-auto">
@@ -1394,14 +1433,14 @@
                 <div class="text-xs text-gray-700 flex-1">
                   <div class="font-bold">${i + 1}. [${subjectLabel(item.type)}${isFill ? ' · 填空/解答' : ''}] ${escapeHtml(item.q)}</div>
                   ${isFill ? `
-                    <div class="text-green-700 mt-1">参考答案：${escapeHtml(getReferenceAnswers(item).join(' / '))}</div>
+                    ${photoReviewShowAnswers ? `<div class="text-green-700 mt-1">参考答案：${escapeHtml(getReferenceAnswers(item).join(' / '))}</div>` : ''}
                   ` : `
                     <div class="text-gray-500 mt-1 space-y-0.5">
                       ${item.options.map(o => `<div>${escapeHtml(o)}</div>`).join('')}
                     </div>
-                    <div class="text-green-700 mt-1">正确答案：${escapeHtml(item.options[item.ans] || '')}</div>
+                    ${photoReviewShowAnswers ? `<div class="text-green-700 mt-1">正确答案：${escapeHtml(item.options[item.ans] || '')}</div>` : ''}
                   `}
-                  <div class="text-gray-500 mt-0.5">解析：${escapeHtml(item.parse)}</div>
+                  ${photoReviewShowAnswers ? `<div class="text-gray-500 mt-0.5">解析：${escapeHtml(item.parse)}</div>` : ''}
                 </div>
               </label>
               `;

@@ -6,6 +6,7 @@
   window.__alerts = [];
   window.alert = m => window.__alerts.push(String(m));
   window.confirm = () => true;
+  window.prompt = () => '8888';
   window.fetch = async () => ({ ok: true, status: 200, json: async () => ({ metadata: { id: 'stub' } }) });
 
   await new Promise(r => setTimeout(r, 400));
@@ -248,18 +249,32 @@
   ok('vision request uses bearer key', visionCalls[0].opts.headers.Authorization === 'Bearer sk-test-secret');
   const sentBody = JSON.parse(visionCalls[0].opts.body);
   ok('vision request contains image', sentBody.messages[0].content.some(c => c.type === 'image_url' && c.image_url.url.startsWith('data:image/jpeg;base64,')));
+  ok('vision prompt converts fill to choice', sentBody.messages[0].content[0].text.includes('单项选择题') && sentBody.messages[0].content[0].text.includes('改编成四选一选择题'));
   ok('vision response normalized', recognized.length === 1 && recognized[0].options[0] === 'A. 黄河入海流', JSON.stringify(recognized));
 
   appState.mistakes = [];
   photoReviewItems = recognized.slice();
   renderPhotoReview();
   ok('photo review rendered', document.getElementById('paper-recognition-area').innerText.includes('黄河入海流'));
+  ok('photo review hides parse by default', !document.getElementById('paper-recognition-area').innerText.includes('王之涣'));
+  togglePhotoReviewAnswers();
+  ok('photo review reveals parse for parent', document.getElementById('paper-recognition-area').innerText.includes('王之涣'));
+  togglePhotoReviewAnswers();
   confirmPhotoReview();
   ok('photo mistake added', appState.mistakes.length === 1 && appState.mistakes[0].source === 'photo', JSON.stringify(appState.mistakes));
   const addedM = appState.mistakes[0];
   ok('photo mistake keeps correct answer after shuffle', addedM.options[addedM.ans].includes('黄河入海流'), JSON.stringify(addedM));
   ok('photo mistake has numeric id', typeof addedM.id === 'number' && addedM.id > 100);
   ok('photo review cleared', document.getElementById('paper-recognition-area').classList.contains('hidden'));
+  ok('mistake answers hidden by default', !document.getElementById('mistakes-list').innerText.includes('王之涣'), document.getElementById('mistakes-list').innerText);
+  window.prompt = () => '0000';
+  toggleMistakeAnswers();
+  ok('wrong parent pin cannot reveal answers', !document.getElementById('mistakes-list').innerText.includes('王之涣'));
+  window.prompt = () => '8888';
+  toggleMistakeAnswers();
+  ok('parent pin reveals mistake answers', document.getElementById('mistakes-list').innerText.includes('王之涣'));
+  toggleMistakeAnswers();
+  ok('toggle hides mistake answers again', !document.getElementById('mistakes-list').innerText.includes('王之涣'));
   photoReviewItems = recognized.slice();
   renderPhotoReview();
   confirmPhotoReview();
@@ -302,14 +317,24 @@
   ok('vision keeps fill questions', mixedQuestions.length === 3 && mixedQuestions[0].kind === 'fill' && mixedQuestions[0].answers[0] === '63' && mixedQuestions[0].options.length === 0, JSON.stringify(mixedQuestions));
   ok('vision fill string answer normalized', mixedQuestions[1].kind === 'fill' && mixedQuestions[1].answers[0] === '为有暗香来');
   ok('vision choice kind kept', mixedQuestions[2].kind === 'choice' && mixedQuestions[2].ans === 1);
+  const convertedFill = normalizeVisionQuestions([
+    { kind: 'fill', type: 'chinese', q: '遥知不是雪，____。', answer: ['为有暗香来'], options: ['A. 为有暗香来', 'B. 春风吹又生', 'C. 处处闻啼鸟', 'D. 粒粒皆辛苦'], ans: 0, parse: '《梅花》' }
+  ]);
+  ok('fill output with options prefers choice', convertedFill.length === 1 && convertedFill[0].kind === 'choice' && convertedFill[0].ans === 0 && convertedFill[0].options.length === 4, JSON.stringify(convertedFill));
 
   appState.mistakes = [];
   photoReviewItems = mixedQuestions.slice(0, 1);
   renderPhotoReview();
+  ok('photo review hides fill answer by default', !document.getElementById('paper-recognition-area').innerText.includes('参考答案') && !document.getElementById('paper-recognition-area').innerText.includes('36+27=63'));
+  togglePhotoReviewAnswers();
   ok('photo review shows fill reference answer', document.getElementById('paper-recognition-area').innerText.includes('参考答案') && document.getElementById('paper-recognition-area').innerText.includes('63'));
+  togglePhotoReviewAnswers();
   confirmPhotoReview();
   ok('fill mistake added', appState.mistakes.length === 1 && appState.mistakes[0].kind === 'fill' && appState.mistakes[0].answers[0] === '63', JSON.stringify(appState.mistakes));
-  ok('mistake list shows fill answer', document.getElementById('mistakes-list').innerText.includes('参考答案'));
+  ok('mistake list hides fill answer by default', !document.getElementById('mistakes-list').innerText.includes('参考答案'));
+  toggleMistakeAnswers();
+  ok('mistake list shows fill answer when toggled', document.getElementById('mistakes-list').innerText.includes('参考答案'));
+  toggleMistakeAnswers();
 
   isMistakeMode = true;
   renderQuiz();
