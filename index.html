@@ -173,6 +173,40 @@
           <p class="text-[10px] text-gray-400">导出为 JSON 文件保存在本机；导入会用备份覆盖当前本地数据。</p>
         </div>
 
+        <!-- 📷 试卷拍照识别设置 -->
+        <div class="bg-blue-50 p-3.5 rounded-xl border border-blue-200 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-bold text-blue-800">📷 试卷拍照识别设置</h3>
+            <span id="vision-config-status" class="text-[11px] text-gray-400">未配置</span>
+          </div>
+          <p class="text-[11px] text-blue-600 leading-relaxed">
+            拍摄孩子在校的纸质试卷/作业并上传，AI 识别批改痕迹和错误作答后加入错题本。支持 OpenAI 兼容的看图大模型接口；API Key 仅保存在本机浏览器，不会上传云端，也不会写入备份文件。
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select id="vision-preset" onchange="applyVisionPreset()" class="border rounded-xl px-3 py-2 text-xs w-full focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white">
+              <option value="deepseek">DeepSeek deepseek-flash（支持看图）</option>
+              <option value="zhipu">智谱 GLM-4V-Flash（免费）</option>
+              <option value="dashscope">阿里云百炼 通义千问 VL</option>
+              <option value="custom">自定义（OpenAI 兼容接口）</option>
+            </select>
+            <input type="text" id="vision-model" placeholder="模型名称，如 glm-4v-flash" class="border rounded-xl px-3 py-2 text-xs w-full focus:outline-none focus:ring-2 focus:ring-blue-400">
+            <input type="text" id="vision-base-url" placeholder="接口地址，如 https://open.bigmodel.cn/api/paas/v4" class="border rounded-xl px-3 py-2 text-xs w-full sm:col-span-2 focus:outline-none focus:ring-2 focus:ring-blue-400">
+            <input type="password" id="vision-api-key" autocomplete="off" placeholder="API Key（仅存本机）" class="border rounded-xl px-3 py-2 text-xs w-full focus:outline-none focus:ring-2 focus:ring-blue-400">
+            <button onclick="saveVisionConfig()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-2 rounded-xl font-bold shadow transition">💾 保存识别设置</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button onclick="shareVisionConfig()" class="bg-indigo-500 hover:bg-indigo-600 text-white text-xs py-2 rounded-xl font-bold shadow transition">🔗 生成手机同步链接</button>
+            <button onclick="copyVisionShareLink()" class="bg-white border border-indigo-300 hover:bg-indigo-50 text-indigo-600 text-xs py-2 rounded-xl font-bold transition">📋 复制同步链接</button>
+          </div>
+          <input type="text" id="vision-share-link" readonly placeholder="生成后点「复制同步链接」，发到手机打开即可自动导入" class="border rounded-xl px-3 py-2 text-[11px] w-full bg-white text-gray-500">
+          <div class="flex gap-2">
+            <input type="text" id="vision-import-input" placeholder="手机上粘贴收到的链接或分享码" class="border rounded-xl px-3 py-2 text-xs flex-1 focus:outline-none focus:ring-2 focus:ring-blue-400">
+            <button onclick="importVisionShareCode()" class="bg-gray-700 hover:bg-gray-800 text-white text-xs px-3 py-2 rounded-xl font-bold whitespace-nowrap">📥 导入设置</button>
+          </div>
+          <p class="text-[10px] text-orange-500">同步链接/分享码包含 API Key，请仅发给自己手机，勿发到公开群聊。手机上打开链接会自动导入，无需再次填写 Key。</p>
+          <p class="text-[10px] text-blue-400">若提示无法连接，请确认该服务允许浏览器直接访问，或改用支持的服务/代理地址。照片会发送到所配置的识别服务用于识别错题。</p>
+        </div>
+
         <div class="pt-2 border-t border-gray-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs">
           <div class="flex items-center gap-2">
             <span class="font-bold text-gray-700 whitespace-nowrap">修改积分：</span>
@@ -216,11 +250,14 @@
       
       <!-- 📖 错题自动收集本 -->
       <section id="mistakes-container" class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100">
-        <div class="flex justify-between items-center mb-3">
+        <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
           <h3 class="text-base sm:text-lg font-bold text-red-600 flex items-center gap-2 font-kuaile">
             <span>📖</span> 错题自动收集本
           </h3>
-          <div class="flex gap-1.5">
+          <div class="flex gap-1.5 flex-wrap justify-end">
+            <button id="photo-recognize-btn" onclick="document.getElementById('paper-photo-input').click()" class="bg-purple-500 hover:bg-purple-600 disabled:opacity-50 text-white text-[11px] px-2.5 py-1.5 rounded-lg font-bold shadow transition">
+              📷 拍照识别错题
+            </button>
             <button id="print-mistakes-btn" onclick="printMistakesPaper()" class="hidden bg-blue-500 hover:bg-blue-600 text-white text-[11px] px-2.5 py-1.5 rounded-lg font-bold shadow transition">
               🖨️ 打印错题卷
             </button>
@@ -229,6 +266,8 @@
             </button>
           </div>
         </div>
+        <input type="file" id="paper-photo-input" accept="image/*" class="hidden" onchange="recognizePaperPhoto(event)">
+        <div id="paper-recognition-area" class="hidden"></div>
         <div id="mistakes-list" class="space-y-2 text-sm text-gray-600 max-h-48 overflow-y-auto">
           <p class="text-gray-400 italic">太棒了，目前没有累积的错题！</p>
         </div>
@@ -281,8 +320,37 @@
     const DEFAULT_MASTER_KEY = "$2a$10$z.bkMrpAmXGkRtj/YgBVyOGX2vzchhej/q2TCZznPaWUsSczskr5u";
 
     // 版本信息：每次部署前更新（版本规则见 CLAUDE.md）
-    const APP_VERSION = 'v1.1.0';
-    const APP_RELEASED_AT = '2026-11-12';
+    const APP_VERSION = 'v1.2.0';
+    const APP_RELEASED_AT = '2026-12-18';
+
+    // 试卷拍照识别配置（仅保存在本机 localStorage，不写入 appState，避免密钥同步到云端/备份）
+    const VISION_CONFIG_KEY = 'grade2_vision_config';
+    const VISION_PRESETS = {
+      deepseek: {
+        label: 'DeepSeek deepseek-flash（支持看图）',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-flash',
+        plainBase64: false
+      },
+      zhipu: {
+        label: '智谱 GLM-4V-Flash（免费）',
+        baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        model: 'glm-4v-flash',
+        plainBase64: true
+      },
+      dashscope: {
+        label: '阿里云百炼 通义千问 VL',
+        baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        model: 'qwen-vl-plus',
+        plainBase64: false
+      },
+      custom: {
+        label: '自定义（OpenAI 兼容接口）',
+        baseUrl: '',
+        model: '',
+        plainBase64: false
+      }
+    };
 
     // 主干题库（每天自动切换）
     const questionBank = [
@@ -372,6 +440,9 @@
     let lastSyncFailed = false;
     let lastResumeSyncAt = 0;
     let appLoaded = false;
+    let photoReviewItems = [];
+    let photoPreviewUrl = '';
+    let photoRecognizing = false;
 
     let appState = {
       score: 0,
@@ -421,6 +492,7 @@
     // 页面从后台切回/重新获得焦点时，若没有正在作答，也检查一次云端
     function maybeAutoSyncOnResume() {
       if (!appLoaded || document.hidden || syncInProgress) return;
+      if (photoRecognizing) return; // 正在识别试卷照片，不打断
       if (Date.now() - lastResumeSyncAt < 60000) return;
       if (isMistakeMode) return; // 错题重测进行中，不打断
       const active = document.activeElement;
@@ -437,6 +509,10 @@
 
     // 脚本位于页面底部，DOM 已就绪，直接渲染一次版本号（不依赖 load 事件）
     renderVersion();
+    if (document.getElementById('vision-preset')) {
+      maybeImportVisionFromHash();
+      loadVisionConfigToForm();
+    }
 
     function loadLocalStorage() {
       const saved = localStorage.getItem('grade2_app_state');
@@ -533,19 +609,26 @@
           return;
         }
 
-        list.innerHTML = appState.mistakes.map((q, idx) => `
+        list.innerHTML = appState.mistakes.map((q, idx) => {
+          const isFill = getQuestionKind(q) === 'fill';
+          return `
           <div class="quiz-card p-3.5 sm:p-4 rounded-xl bg-red-50 border border-red-100">
-            <h3 class="font-bold text-gray-800 mb-3 text-sm sm:text-base">${idx + 1}. [${q.type === 'math' ? '数学' : '语文'}] ${q.q}</h3>
+            <h3 class="font-bold text-gray-800 mb-3 text-sm sm:text-base">${idx + 1}. [${subjectLabel(q.type)}${isFill ? ' · 填空/解答' : ''}] ${escapeHtml(q.q)}</h3>
+            ${isFill ? `
+              <input type="text" id="mistake_input_${q.id}" data-qid="${q.id}" autocomplete="off" placeholder="请输入答案" class="w-full border border-red-100 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-red-400">
+            ` : `
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               ${q.options.map((opt, oIdx) => `
                 <label class="flex items-center gap-2.5 p-3 rounded-lg border bg-white cursor-pointer hover:bg-green-50 transition text-sm">
                   <input type="radio" name="mistake_q_${q.id}" value="${oIdx}" class="text-red-600 focus:ring-red-500 w-4 h-4">
-                  <span>${opt}</span>
+                  <span>${escapeHtml(opt)}</span>
                 </label>
               `).join('')}
             </div>
+            `}
           </div>
-        `).join('');
+        `;
+        }).join('');
 
       } else {
         const today = new Date().toLocaleDateString();
@@ -573,12 +656,12 @@
 
         list.innerHTML = currentQuizData.map((q, idx) => `
           <div class="quiz-card p-3.5 sm:p-4 rounded-xl bg-gray-50 border border-gray-100">
-            <h3 class="font-bold text-gray-800 mb-3 text-sm sm:text-base">${idx + 1}. [${q.type === 'math' ? '数学' : '语文'}] ${q.q}</h3>
+            <h3 class="font-bold text-gray-800 mb-3 text-sm sm:text-base">${idx + 1}. [${subjectLabel(q.type)}] ${escapeHtml(q.q)}</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               ${q.options.map((opt, oIdx) => `
                 <label class="flex items-center gap-2.5 p-3 rounded-lg border bg-white ${labelState} transition text-sm">
                   <input type="radio" name="q_${q.id}" value="${oIdx}" ${disabledAttr} class="text-green-600 focus:ring-green-500 w-4 h-4">
-                  <span>${opt}</span>
+                  <span>${escapeHtml(opt)}</span>
                 </label>
               `).join('')}
             </div>
@@ -597,7 +680,7 @@
               ${bq.options.map((opt, oIdx) => `
                 <label class="flex items-center gap-2.5 p-3 rounded-lg border border-purple-200 bg-white ${bonusLabelState} transition text-sm">
                   <input type="radio" name="bonus_q_${bq.id}" value="${oIdx}" ${disabledAttr} class="text-purple-600 focus:ring-purple-500 w-4 h-4">
-                  <span>${opt}</span>
+                  <span>${escapeHtml(opt)}</span>
                 </label>
               `).join('')}
             </div>
@@ -625,8 +708,15 @@
         printMistakesBtn.classList.remove('hidden');
         mList.innerHTML = appState.mistakes.map((m, i) => `
           <div class="p-2.5 bg-red-50 rounded border border-red-100 text-xs">
-            <span class="font-bold text-red-700">错题 ${i+1}:</span> ${m.q} 
-            <div class="text-gray-500 mt-1">解析: ${m.parse}</div>
+            <div class="flex justify-between items-start gap-2">
+              <div class="flex-1">
+                <span class="font-bold text-red-700">错题 ${i+1}:</span> ${escapeHtml(m.q)}
+                ${m.source === 'photo' ? '<span class="ml-1 text-[10px] bg-blue-100 text-blue-600 px-1.5 py-0.5 rounded">试卷拍照</span>' : ''}
+              </div>
+              <button onclick="removeMistake(${i})" class="text-gray-400 hover:text-red-600 text-[11px] whitespace-nowrap" title="从错题本删除">删除</button>
+            </div>
+            ${getQuestionKind(m) === 'fill' ? `<div class="text-green-700 mt-1">参考答案: ${escapeHtml(getReferenceAnswers(m).join(' / ') || '见解析')}</div>` : ''}
+            <div class="text-gray-500 mt-1">解析: ${escapeHtml(m.parse)}</div>
           </div>
         `).join('');
       }
@@ -713,10 +803,16 @@
           <p style="text-align: center; font-size: 10pt; color: #666; margin-bottom: 20px;">姓名：________ 日期：________ 得分：________</p>
           ${appState.mistakes.map((q, idx) => `
             <div class="print-mistake-card" style="margin-bottom: 20px; page-break-inside: avoid;">
-              <p style="font-weight: bold; font-size: 12pt; margin-bottom: 8px;">${idx + 1}. [${q.type === 'math' ? '数学' : '语文'}] ${q.q}</p>
+              <p style="font-weight: bold; font-size: 12pt; margin-bottom: 8px;">${idx + 1}. [${subjectLabel(q.type)}] ${escapeHtml(q.q)}</p>
+              ${getQuestionKind(q) === 'choice' ? `
               <div style="display: flex; flex-direction: column; gap: 6px; padding-left: 15px;">
-                ${q.options.map(opt => `<div style="font-size: 11pt; border: 1px solid #ccc; padding: 6px 10px; border-radius: 4px;">${opt}</div>`).join('')}
+                ${q.options.map(opt => `<div style="font-size: 11pt; border: 1px solid #ccc; padding: 6px 10px; border-radius: 4px;">${escapeHtml(opt)}</div>`).join('')}
               </div>
+              ` : `
+              <div style="padding: 0 15px;">
+                <div style="border-bottom: 1px solid #999; height: 34px;"></div>
+              </div>
+              `}
             </div>
           `).join('')}
         </div>
@@ -737,6 +833,641 @@
     function exitMistakeTest() {
       isMistakeMode = false;
       renderQuiz();
+    }
+
+    function escapeHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function subjectLabel(type) {
+      if (type === 'math') return '数学';
+      if (type === 'chinese') return '语文';
+      return '其他';
+    }
+
+    function getQuestionKind(q) {
+      if (q && (q.kind === 'fill' || q.kind === 'choice')) return q.kind;
+      return q && Array.isArray(q.options) && q.options.length ? 'choice' : 'fill';
+    }
+
+    function getReferenceAnswers(q) {
+      if (q && Array.isArray(q.answers)) {
+        return q.answers.map(a => String(a == null ? '' : a).trim()).filter(Boolean);
+      }
+      return [];
+    }
+
+    function normalizeAnswerText(str) {
+      return String(str == null ? '' : str)
+        .replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .replace(/　/g, ' ')
+        .toLowerCase()
+        .replace(/\s+/g, '')
+        .replace(/[，。、；：！？“”‘’（）《》【】,.!?;:'"()\[\]<>]/g, '');
+    }
+
+    function isFillAnswerCorrect(q, input) {
+      const normalized = normalizeAnswerText(input);
+      if (!normalized) return false;
+      const answers = getReferenceAnswers(q);
+      if (!answers.length) return true; // 没有参考答案时，非空即视为完成自测
+      if (answers.some(a => normalizeAnswerText(a) === normalized)) return true;
+      // 一题多个空时，允许按顺序把各空答案连起来填写
+      return answers.length > 1 && normalizeAnswerText(answers.join('')) === normalized;
+    }
+
+    // ---------- 试卷拍照识别（AI 识题） ----------
+    function getVisionConfig() {
+      const fallback = VISION_PRESETS.deepseek;
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(VISION_CONFIG_KEY) || '{}') || {}; } catch (e) {}
+      const presetKey = VISION_PRESETS[saved.preset] ? saved.preset : 'deepseek';
+      const preset = VISION_PRESETS[presetKey];
+      return {
+        preset: presetKey,
+        baseUrl: typeof saved.baseUrl === 'string' && saved.baseUrl.trim() ? saved.baseUrl.trim() : preset.baseUrl,
+        model: typeof saved.model === 'string' && saved.model.trim() ? saved.model.trim() : preset.model,
+        apiKey: typeof saved.apiKey === 'string' ? saved.apiKey.trim() : ''
+      };
+    }
+
+    function updateVisionConfigStatus() {
+      const el = document.getElementById('vision-config-status');
+      if (!el) return;
+      const cfg = getVisionConfig();
+      if (!cfg.baseUrl || !cfg.model) {
+        el.innerText = '未配置';
+        el.className = 'text-[11px] text-gray-400';
+      } else if (!cfg.apiKey && cfg.preset !== 'custom') {
+        el.innerText = '未填写 API Key';
+        el.className = 'text-[11px] text-orange-500';
+      } else {
+        el.innerText = `✅ 已配置：${cfg.model}`;
+        el.className = 'text-[11px] text-green-600';
+      }
+    }
+
+    function loadVisionConfigToForm() {
+      const cfg = getVisionConfig();
+      const presetEl = document.getElementById('vision-preset');
+      if (!presetEl) return;
+      presetEl.value = cfg.preset;
+      document.getElementById('vision-base-url').value = cfg.baseUrl;
+      document.getElementById('vision-model').value = cfg.model;
+      document.getElementById('vision-api-key').value = cfg.apiKey;
+      updateVisionConfigStatus();
+    }
+
+    function applyVisionPreset() {
+      const presetKey = document.getElementById('vision-preset').value;
+      const preset = VISION_PRESETS[presetKey];
+      if (preset && presetKey !== 'custom') {
+        document.getElementById('vision-base-url').value = preset.baseUrl;
+        document.getElementById('vision-model').value = preset.model;
+      }
+    }
+
+    function getVisionConfigFromForm() {
+      const presetKey = document.getElementById('vision-preset').value;
+      const preset = VISION_PRESETS[presetKey] || VISION_PRESETS.custom;
+      const baseUrl = document.getElementById('vision-base-url').value.trim() || preset.baseUrl;
+      const model = document.getElementById('vision-model').value.trim() || preset.model;
+      const apiKey = document.getElementById('vision-api-key').value.trim();
+      if (!baseUrl || !model) {
+        alert('请填写接口地址和模型名称。');
+        return null;
+      }
+      if (!/^https?:\/\//i.test(baseUrl)) {
+        alert('接口地址需要以 http:// 或 https:// 开头。');
+        return null;
+      }
+      return {
+        preset: VISION_PRESETS[presetKey] ? presetKey : 'custom',
+        baseUrl,
+        model,
+        apiKey
+      };
+    }
+
+    function normalizeVisionConfig(data) {
+      if (!data || typeof data !== 'object') return null;
+      const baseUrl = typeof data.baseUrl === 'string' ? data.baseUrl.trim() : '';
+      const model = typeof data.model === 'string' ? data.model.trim() : '';
+      if (!baseUrl || !model || !/^https?:\/\//i.test(baseUrl)) return null;
+      const presetKey = VISION_PRESETS[data.preset] ? data.preset : 'custom';
+      return {
+        preset: presetKey,
+        baseUrl,
+        model,
+        apiKey: typeof data.apiKey === 'string' ? data.apiKey.trim() : ''
+      };
+    }
+
+    function saveVisionConfig() {
+      const cfg = getVisionConfigFromForm();
+      if (!cfg) return;
+      localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
+      updateVisionConfigStatus();
+      alert('✅ 试卷拍照识别设置已保存到本机。');
+    }
+
+    function encodeVisionShareCode(cfg) {
+      const json = JSON.stringify({
+        v: 1,
+        preset: cfg.preset,
+        baseUrl: cfg.baseUrl,
+        model: cfg.model,
+        apiKey: cfg.apiKey
+      });
+      return btoa(unescape(encodeURIComponent(json)))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+    }
+
+    function decodeVisionShareCode(code) {
+      try {
+        const b64 = String(code || '').trim().replace(/-/g, '+').replace(/_/g, '/');
+        const padded = b64 + '='.repeat((4 - b64.length % 4) % 4);
+        const json = decodeURIComponent(escape(atob(padded)));
+        return normalizeVisionConfig(JSON.parse(json));
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function copyTextToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(() => copyTextFallback(text));
+      }
+      return copyTextFallback(text);
+    }
+
+    function copyTextFallback(text) {
+      return new Promise((resolve, reject) => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+        if (ok) resolve();
+        else reject(new Error('copy failed'));
+      });
+    }
+
+    function shareVisionConfig() {
+      const cfg = getVisionConfigFromForm();
+      if (!cfg) return;
+      // 同步链接基于当前表单的配置，同时保存到本机
+      localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
+      updateVisionConfigStatus();
+      const code = encodeVisionShareCode(cfg);
+      const link = `${location.href.split('#')[0]}#vision=${code}`;
+      const linkEl = document.getElementById('vision-share-link');
+      if (linkEl) linkEl.value = link;
+      copyTextToClipboard(link).then(() => {
+        alert('✅ 已生成并复制手机同步链接。\n\n把它发到手机（微信/隔空投送等）并打开，即可自动导入识别设置，手机上不用再填写 Key。\n\n注意：链接中包含 API Key，请勿发到公开群聊。');
+      }).catch(() => {
+        alert('✅ 已生成同步链接，请手动长按/复制下方输入框里的链接发到手机。');
+      });
+    }
+
+    function copyVisionShareLink() {
+      const linkEl = document.getElementById('vision-share-link');
+      const link = linkEl ? linkEl.value.trim() : '';
+      if (!link) {
+        alert('请先点击「生成手机同步链接」。');
+        return;
+      }
+      copyTextToClipboard(link).then(() => {
+        alert('✅ 同步链接已复制。');
+      }).catch(() => {
+        alert('复制失败，请手动选中输入框中的链接复制。');
+      });
+    }
+
+    function importVisionShareCode() {
+      const input = document.getElementById('vision-import-input');
+      const raw = input ? input.value.trim() : '';
+      if (!raw) {
+        alert('请粘贴手机同步链接或分享码。');
+        return;
+      }
+      const hashMatch = raw.match(/#vision=([A-Za-z0-9\-_]+)/);
+      const code = hashMatch ? hashMatch[1] : raw;
+      const cfg = decodeVisionShareCode(code);
+      if (!cfg) {
+        alert('❌ 同步链接或分享码无效，请重新生成后再试。');
+        return;
+      }
+      localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
+      if (input) input.value = '';
+      loadVisionConfigToForm();
+      alert('✅ 已导入试卷拍照识别设置，可以直接使用「拍照识别错题」了。');
+    }
+
+    function maybeImportVisionFromHash() {
+      const hash = location.hash || '';
+      const match = hash.match(/^#vision=([A-Za-z0-9\-_]+)$/);
+      if (!match) return;
+      const cfg = decodeVisionShareCode(match[1]);
+      const cleanUrl = location.pathname + location.search;
+      try { history.replaceState(null, '', cleanUrl); } catch (e) { location.hash = ''; }
+      if (cfg) {
+        localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
+        setTimeout(() => alert('✅ 已在本机导入试卷拍照识别设置，可以直接使用「拍照识别错题」了。'), 0);
+      } else {
+        setTimeout(() => alert('❌ 同步链接无效，请在原设备重新生成。'), 0);
+      }
+    }
+
+    function loadImageFromFile(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('图片读取失败，请确认是 JPG/PNG 等常见图片格式。'));
+        };
+        img.src = url;
+      });
+    }
+
+    async function compressImageForVision(file, maxEdge = 1600, quality = 0.82) {
+      const img = await loadImageFromFile(file);
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) throw new Error('图片尺寸无效，无法识别。');
+      const scale = Math.min(1, maxEdge / Math.max(w, h));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      let dataUrl = canvas.toDataURL('image/jpeg', quality);
+      while (dataUrl.length > 3.5 * 1024 * 1024 && quality > 0.5) {
+        quality -= 0.1;
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
+      }
+      return dataUrl;
+    }
+
+    function extractMessageText(content) {
+      if (typeof content === 'string') return content;
+      if (Array.isArray(content)) {
+        return content.map(part => {
+          if (typeof part === 'string') return part;
+          if (part && typeof part === 'object') return part.text || part.content || '';
+          return '';
+        }).join('\n');
+      }
+      if (content && typeof content === 'object') return content.text || '';
+      return '';
+    }
+
+    function extractJsonResult(text) {
+      if (!text) return null;
+      let t = String(text).trim();
+      const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fence) t = fence[1].trim();
+      const tryParse = (s) => {
+        try { return JSON.parse(s); } catch (e) { return undefined; }
+      };
+      const direct = tryParse(t);
+      if (direct !== undefined) return direct;
+      const firstArr = t.indexOf('[');
+      const lastArr = t.lastIndexOf(']');
+      if (firstArr !== -1 && lastArr > firstArr) {
+        const arr = tryParse(t.slice(firstArr, lastArr + 1));
+        if (arr !== undefined) return arr;
+      }
+      const firstObj = t.indexOf('{');
+      const lastObj = t.lastIndexOf('}');
+      if (firstObj !== -1 && lastObj > firstObj) {
+        const obj = tryParse(t.slice(firstObj, lastObj + 1));
+        if (obj !== undefined) return obj;
+      }
+      return null;
+    }
+
+    function normalizeVisionQuestions(raw) {
+      let list = raw;
+      if (list && !Array.isArray(list) && typeof list === 'object') {
+        list = list.wrongQuestions || list.questions || list.mistakes || list.items || list.data;
+      }
+      if (!Array.isArray(list)) return [];
+      const labels = ['A', 'B', 'C', 'D', 'E', 'F'];
+      const out = [];
+      list.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const q = String(item.q || item.question || item.title || '').trim();
+        if (!q) return;
+        let type = String(item.type || item.subject || '').trim().toLowerCase();
+        if (/math|数学/.test(type)) type = 'math';
+        else if (/chinese|语文/.test(type)) type = 'chinese';
+        else type = 'other';
+        const parseText = String(item.parse || item.explanation || item.analysis || '').trim() || '暂无解析，请结合原题认真复习。';
+
+        // 填空题/计算题等：保留原题型，仅保存参考答案
+        let answers = item.answers !== undefined ? item.answers : (item.answer !== undefined ? item.answer : item.correctAnswer);
+        if (typeof answers === 'string') answers = [answers];
+        if (!Array.isArray(answers)) answers = [];
+        answers = answers.map(a => {
+          if (a && typeof a === 'object') return String(a.text || a.content || a.answer || '').trim();
+          return String(a == null ? '' : a).trim();
+        }).filter(Boolean).slice(0, 10);
+        const kindRaw = String(item.kind || item.questionType || item.question_type || '').trim().toLowerCase();
+        const wantsFill = /fill|blank|填空|计算|解答|简答|默写|问答|应用/.test(kindRaw);
+
+        let opts = item.options || item.choices;
+        if (typeof opts === 'string') opts = opts.split(/\r?\n+/);
+        if (!Array.isArray(opts)) opts = [];
+        opts = opts.map(o => {
+          if (o && typeof o === 'object') return String(o.text || o.content || '').trim();
+          return String(o == null ? '' : o).trim();
+        }).filter(Boolean).slice(0, 5);
+
+        const useFill = answers.length > 0 && (wantsFill || opts.length < 2);
+        if (useFill) {
+          out.push({ kind: 'fill', q, options: [], ans: -1, answers, parse: parseText, type });
+          return;
+        }
+        if (opts.length < 2) return;
+        opts = opts.map((o, i) => `${labels[i]}. ${o.replace(/^[A-Fa-f][.．、:：)]\s*/, '')}`);
+        let ans = item.ans !== undefined ? item.ans : (item.answer !== undefined ? item.answer : item.correct);
+        if (typeof ans === 'string') {
+          const t = ans.trim();
+          const letter = t.match(/^[A-Fa-f](?![A-Za-z])/);
+          if (letter) ans = labels.indexOf(letter[0].toUpperCase());
+          else ans = parseInt(t, 10);
+        }
+        ans = Number(ans);
+        if (!Number.isInteger(ans) || ans < 0 || ans >= opts.length) return;
+        out.push({ kind: 'choice', q, options: opts, ans, parse: parseText, type });
+      });
+      return out.slice(0, 10);
+    }
+
+    async function requestVisionRecognition(imageDataUrl, cfg) {
+      const prompt = [
+        '这是一张小学二年级学生的纸质试卷或作业照片。请找出其中所有做错的题目。',
+        '判断依据：1) 老师用红笔打的叉、圈、问号、扣分或写出的正确答案；2) 如果看不清老师批改，请你自己重新解答并与孩子的作答比较，答错、漏答或空着没做的都算错题；3) 全部做对或无法辨认时返回空数组。',
+        '请保留错题原本的题型，不要都改成选择题，分两种输出：',
+        '- 选择题/判断题：kind 为 "choice"，给出 options 数组（保留原题的选项内容，格式如 "A. 选项内容"；判断题可用 "A. 对" 和 "B. 错"），ans 是正确选项在 options 中的下标（0 开始的整数，不要写字母）。',
+        '- 填空题、计算题、默写、连线、看图写话、简答等：kind 为 "fill"，q 中保留完整题干和填空横线（用 ____ 表示），answer 为参考答案数组（列出可接受的多种写法，如 ["54厘米","54cm"]；一题多个空时每个空一个元素并保持顺序），不要编造选项。',
+        '每道题还需要：',
+        '- type：学科，math 表示数学，chinese 表示语文，其他用 other',
+        '- q：题干，保留原题的关键条件和数字，不要带题号',
+        '- parse：简短解析，可以注明孩子原来的错误答案或老师批改情况',
+        '最多返回 10 道题。只输出一个 JSON 数组，不要输出解释或 Markdown 代码块。格式示例：',
+        '[{"kind":"choice","type":"math","q":"计算 23 + 45 的结果","options":["A. 68","B. 58","C. 78","D. 63"],"ans":0,"parse":"个位 3+5=8，十位 2+4=6，所以是 68。"},{"kind":"fill","type":"chinese","q":"遥知不是雪，____。","answer":["为有暗香来"],"parse":"王安石《梅花》名句。"}]',
+        '没有错题时只输出 []。'
+      ].join('\n');
+      const base = cfg.baseUrl.replace(/\/+$/, '');
+      const url = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
+      const preset = VISION_PRESETS[cfg.preset];
+      // 部分服务（如智谱）要求纯 base64，不带 data URL 前缀
+      const imageUrl = preset && preset.plainBase64 ? imageDataUrl.replace(/^data:[^;]+;base64,/, '') : imageDataUrl;
+      const headers = { 'Content-Type': 'application/json' };
+      if (cfg.apiKey) headers['Authorization'] = `Bearer ${cfg.apiKey}`;
+      const body = {
+        model: cfg.model,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: imageUrl } }
+          ]
+        }],
+        temperature: 0.1,
+        stream: false
+      };
+      let res;
+      try {
+        res = await fetchWithTimeout(url, { method: 'POST', headers, body: JSON.stringify(body) }, 60000);
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw new Error('识别超时（60 秒），请检查网络后重试。');
+        throw new Error('无法连接识别服务，请检查网络、接口地址，或该服务是否允许浏览器直接访问。');
+      }
+      if (!res.ok) {
+        let detail = '';
+        try {
+          const errData = await res.json();
+          detail = (errData && ((errData.error && (errData.error.message || errData.error.code)) || errData.message)) || '';
+        } catch (e) {}
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`API Key 无效或无权限（${res.status}）${detail ? '：' + detail : ''}`);
+        }
+        if (res.status === 404) {
+          throw new Error(`接口地址或模型名称有误（404）${detail ? '：' + detail : ''}`);
+        }
+        if (res.status === 429) {
+          throw new Error(`请求过于频繁或额度不足（429）${detail ? '：' + detail : ''}`);
+        }
+        throw new Error(`识别服务返回错误（${res.status}）${detail ? '：' + detail : ''}`);
+      }
+      let data;
+      try { data = await res.json(); } catch (e) { throw new Error('识别服务返回的内容无法解析。'); }
+      const message = data && data.choices && data.choices[0] && data.choices[0].message;
+      const text = extractMessageText(message ? message.content : (data && data.output_text));
+      if (!text.trim()) throw new Error('识别服务没有返回内容，请确认所选模型支持图片输入。');
+      const parsed = extractJsonResult(text);
+      if (parsed === null) throw new Error('AI 返回的结果不是有效 JSON，请重试或更换模型。');
+      return normalizeVisionQuestions(parsed);
+    }
+
+    function showPaperStatus(html) {
+      const area = document.getElementById('paper-recognition-area');
+      if (!area) return;
+      area.classList.remove('hidden');
+      area.innerHTML = html;
+    }
+
+    function cancelPhotoReview() {
+      photoReviewItems = [];
+      photoPreviewUrl = '';
+      const area = document.getElementById('paper-recognition-area');
+      if (area) {
+        area.classList.add('hidden');
+        area.innerHTML = '';
+      }
+    }
+
+    async function recognizePaperPhoto(event) {
+      const input = event.target;
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file || photoRecognizing) return;
+      const looksLikeImage = (file.type && file.type.startsWith('image/')) ||
+        /\.(jpe?g|png|webp|bmp|gif|heic|heif)$/i.test(file.name || '');
+      if (!looksLikeImage) {
+        alert('请选择图片文件（JPG、PNG 等）。');
+        return;
+      }
+      const cfg = getVisionConfig();
+      if (!cfg.baseUrl || !cfg.model || (!cfg.apiKey && cfg.preset !== 'custom')) {
+        alert('请家长先在「家长控制与系统管理」→「试卷拍照识别设置」中完成配置（选择识别服务并填写 API Key），然后再使用拍照识别。');
+        return;
+      }
+
+      photoReviewItems = [];
+      photoPreviewUrl = '';
+      photoRecognizing = true;
+      const btn = document.getElementById('photo-recognize-btn');
+      if (btn) btn.disabled = true;
+      showPaperStatus(`<div class="mb-3 p-3 rounded-xl border border-blue-200 bg-blue-50 text-xs text-blue-700"><p class="font-bold">🔍 正在识别试卷照片，请稍候…（通常需要 10~30 秒）</p></div>`);
+      try {
+        const imageDataUrl = await compressImageForVision(file);
+        photoPreviewUrl = imageDataUrl;
+        showPaperStatus(`
+          <div class="mb-3 p-3 rounded-xl border border-blue-200 bg-blue-50 text-xs text-blue-700 space-y-2">
+            <p class="font-bold">🔍 正在识别试卷照片，请稍候…（通常需要 10~30 秒）</p>
+            <img src="${imageDataUrl}" alt="试卷照片预览" class="max-h-32 rounded-lg border border-blue-200 bg-white">
+          </div>
+        `);
+        const wrongs = await requestVisionRecognition(imageDataUrl, cfg);
+        if (!wrongs.length) {
+          photoPreviewUrl = '';
+          showPaperStatus(`
+            <div class="mb-3 p-3 rounded-xl border border-green-200 bg-green-50 text-xs text-green-700 space-y-2">
+              <p class="font-bold">✅ 没有识别到错题</p>
+              <p class="text-[11px]">可能是这张试卷全部做对，或照片不够清晰。可以换一张更清晰、正对试卷的照片再试。</p>
+              <img src="${imageDataUrl}" alt="试卷照片预览" class="max-h-32 rounded-lg border border-green-200 bg-white">
+              <div><button onclick="cancelPhotoReview()" class="bg-white border border-gray-300 hover:bg-gray-100 text-gray-600 text-[11px] px-3 py-1.5 rounded-lg">关闭</button></div>
+            </div>
+          `);
+          return;
+        }
+        photoReviewItems = wrongs;
+        renderPhotoReview();
+      } catch (err) {
+        photoPreviewUrl = '';
+        showPaperStatus(`
+          <div class="mb-3 p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
+            <p class="font-bold">识别失败</p>
+            <p class="break-all">${escapeHtml(err && err.message ? err.message : '未知错误')}</p>
+            <div><button onclick="cancelPhotoReview()" class="bg-white border border-red-300 hover:bg-red-100 text-red-600 text-[11px] px-3 py-1.5 rounded-lg">关闭</button></div>
+          </div>
+        `);
+      } finally {
+        photoRecognizing = false;
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderPhotoReview() {
+      const area = document.getElementById('paper-recognition-area');
+      if (!area) return;
+      if (!photoReviewItems.length) {
+        cancelPhotoReview();
+        return;
+      }
+      area.classList.remove('hidden');
+      area.innerHTML = `
+        <div class="mb-3 p-3 rounded-xl border border-blue-200 bg-blue-50 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-xs font-bold text-blue-800">📷 识别到 ${photoReviewItems.length} 道错题，请勾选确认后加入错题本</p>
+              <p class="text-[11px] text-blue-500 mt-0.5">加入后会出现在错题本中，可正常参加错题重测和打印。</p>
+            </div>
+            <button onclick="cancelPhotoReview()" class="text-[11px] text-gray-500 hover:text-gray-800 underline whitespace-nowrap">取消</button>
+          </div>
+          ${photoPreviewUrl ? `<img src="${photoPreviewUrl}" alt="试卷照片预览" class="max-h-36 rounded-lg border border-blue-200 bg-white">` : ''}
+          <div class="space-y-2 max-h-72 overflow-y-auto">
+            ${photoReviewItems.map((item, i) => {
+              const isFill = getQuestionKind(item) === 'fill';
+              return `
+              <label class="flex items-start gap-2 p-2.5 bg-white rounded-lg border border-blue-100 cursor-pointer">
+                <input type="checkbox" class="photo-review-check mt-1 w-4 h-4 text-blue-600" data-index="${i}" checked>
+                <div class="text-xs text-gray-700 flex-1">
+                  <div class="font-bold">${i + 1}. [${subjectLabel(item.type)}${isFill ? ' · 填空/解答' : ''}] ${escapeHtml(item.q)}</div>
+                  ${isFill ? `
+                    <div class="text-green-700 mt-1">参考答案：${escapeHtml(getReferenceAnswers(item).join(' / '))}</div>
+                  ` : `
+                    <div class="text-gray-500 mt-1 space-y-0.5">
+                      ${item.options.map(o => `<div>${escapeHtml(o)}</div>`).join('')}
+                    </div>
+                    <div class="text-green-700 mt-1">正确答案：${escapeHtml(item.options[item.ans] || '')}</div>
+                  `}
+                  <div class="text-gray-500 mt-0.5">解析：${escapeHtml(item.parse)}</div>
+                </div>
+              </label>
+              `;
+            }).join('')}
+          </div>
+          <div class="flex justify-end gap-2 pt-1">
+            <button onclick="cancelPhotoReview()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 text-xs px-3 py-2 rounded-lg font-bold">取消</button>
+            <button onclick="confirmPhotoReview()" class="bg-red-500 hover:bg-red-600 text-white text-xs px-3 py-2 rounded-lg font-bold shadow">✅ 加入错题本</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function confirmPhotoReview() {
+      const checks = Array.from(document.querySelectorAll('.photo-review-check'));
+      const selected = photoReviewItems.filter((item, i) => {
+        const el = checks.find(c => Number(c.dataset.index) === i);
+        return el && el.checked;
+      });
+      if (!selected.length) {
+        alert('请至少勾选一道要加入的错题。');
+        return;
+      }
+      const baseId = Date.now();
+      let added = 0;
+      let skipped = 0;
+      selected.forEach((item, i) => {
+        const qText = item.q.trim();
+        if (appState.mistakes.some(m => String(m.q || '').trim() === qText)) {
+          skipped++;
+          return;
+        }
+        let id = baseId + i;
+        while (appState.mistakes.some(m => m.id === id)) id++;
+        const base = {
+          id,
+          type: item.type,
+          q: qText,
+          parse: item.parse,
+          source: 'photo',
+          createdAt: new Date().toISOString()
+        };
+        const q = getQuestionKind(item) === 'fill'
+          ? { ...base, kind: 'fill', options: [], ans: -1, answers: getReferenceAnswers(item), _shuffled: true }
+          : shuffleQuestion({ ...base, kind: 'choice', options: item.options, ans: item.ans });
+        appState.mistakes.push(q);
+        added++;
+      });
+      cancelPhotoReview();
+      renderState();
+      if (added > 0) {
+        alert(`✅ 已将 ${added} 道错题加入错题本${skipped ? `（${skipped} 道已存在，自动跳过）` : ''}。`);
+        uploadToCloud(true);
+      } else {
+        alert('这些题目已经在错题本中了，没有重复添加。');
+      }
+    }
+
+    function removeMistake(index) {
+      const m = appState.mistakes[index];
+      if (!m) return;
+      if (!confirm(`确定要从错题本删除这道题吗？\n${m.q}`)) return;
+      appState.mistakes.splice(index, 1);
+      if (isMistakeMode) renderQuiz();
+      renderState();
+      uploadToCloud(true);
     }
 
     function triggerFireworks() {
@@ -768,6 +1499,15 @@
         let clearedCount = 0;
 
         appState.mistakes.forEach(q => {
+          if (getQuestionKind(q) === 'fill') {
+            const inputEl = document.getElementById(`mistake_input_${q.id}`);
+            if (isFillAnswerCorrect(q, inputEl ? inputEl.value : '')) {
+              clearedCount++;
+            } else {
+              stillWrong.push(q);
+            }
+            return;
+          }
           const selected = document.querySelector(`input[name="mistake_q_${q.id}"]:checked`);
           if (selected && parseInt(selected.value) === q.ans) {
             clearedCount++;

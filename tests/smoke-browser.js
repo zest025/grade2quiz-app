@@ -195,6 +195,142 @@
   ok('import renders score', document.getElementById('current-score').innerText === '77', document.getElementById('current-score').innerText);
   ok('import keeps backup syncId', document.getElementById('sync-id').value === 'kid_test', document.getElementById('sync-id').value);
 
+  // 10. 试卷拍照识别：本机配置、AI 结果解析、加入错题本
+  try { localStorage.removeItem('grade2_vision_config'); } catch (e) {}
+  const defaultVisionCfg = getVisionConfig();
+  ok('vision default preset is deepseek', defaultVisionCfg.preset === 'deepseek' && defaultVisionCfg.baseUrl === 'https://api.deepseek.com' && defaultVisionCfg.model === 'deepseek-flash', JSON.stringify(defaultVisionCfg));
+  document.getElementById('vision-preset').value = 'dashscope';
+  applyVisionPreset();
+  ok('vision preset fills fields', document.getElementById('vision-base-url').value.includes('dashscope') && document.getElementById('vision-model').value === 'qwen-vl-plus');
+  document.getElementById('vision-api-key').value = 'sk-test-secret';
+  saveVisionConfig();
+  const visionCfg = getVisionConfig();
+  ok('vision config saved', visionCfg.apiKey === 'sk-test-secret' && visionCfg.model === 'qwen-vl-plus');
+  ok('vision key not in appState', !JSON.stringify(appState).includes('sk-test-secret'));
+  ok('vision status shows configured', document.getElementById('vision-config-status').innerText.includes('已配置'));
+
+  const shareCode = encodeVisionShareCode(visionCfg);
+  ok('vision share code roundtrip', decodeVisionShareCode(shareCode).apiKey === 'sk-test-secret' && decodeVisionShareCode(shareCode).model === 'qwen-vl-plus');
+  ok('vision invalid share code rejected', decodeVisionShareCode('not-valid!!!') === null);
+  document.getElementById('vision-share-link').value = '';
+  shareVisionConfig();
+  const shareLink = document.getElementById('vision-share-link').value;
+  ok('vision share link generated', shareLink.includes('#vision=') && shareLink.startsWith('file://'), shareLink.slice(0, 60));
+  localStorage.removeItem('grade2_vision_config');
+  ok('vision config cleared before import', getVisionConfig().apiKey === '');
+  document.getElementById('vision-import-input').value = shareLink;
+  importVisionShareCode();
+  ok('vision share link import restores config', getVisionConfig().apiKey === 'sk-test-secret' && document.getElementById('vision-model').value === 'qwen-vl-plus');
+  localStorage.removeItem('grade2_vision_config');
+  try { history.replaceState(null, '', location.pathname + location.search + '#vision=' + shareCode); } catch (e) { location.hash = '#vision=' + shareCode; }
+  maybeImportVisionFromHash();
+  ok('vision hash link auto-imports', getVisionConfig().apiKey === 'sk-test-secret' && document.getElementById('vision-api-key').value === 'sk-test-secret', JSON.stringify(getVisionConfig()));
+
+  const parsedJson = extractJsonResult('```json\n[{"type":"数学","q":"计算 12 + 9","options":["A. 21","B. 20","C. 19","D. 22"],"ans":"A","parse":"12+9=21"}]\n```');
+  const normalized = normalizeVisionQuestions(parsedJson);
+  ok('vision JSON fenced parse', normalized.length === 1 && normalized[0].type === 'math', JSON.stringify(normalized));
+  ok('vision ans letter normalized', normalized[0].ans === 0 && normalized[0].options[0] === 'A. 21', JSON.stringify(normalized[0]));
+  ok('vision invalid items dropped',
+    normalizeVisionQuestions([{ q: 'bad', options: ['A. 1'], ans: 0 }, { q: 'bad2', options: ['A. 1', 'B. 2'], ans: 5 }, null]).length === 0);
+
+  const visionCalls = [];
+  window.fetch = async (url, opts = {}) => {
+    visionCalls.push({ url, opts });
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '抱歉，结果如下：[{"type":"chinese","q":"补充诗句：白日依山尽，____","options":["A. 黄河入海流","B. 春风吹又生","C. 处处闻啼鸟","D. 粒粒皆辛苦"],"ans":0,"parse":"王之涣《登鹳雀楼》"}]' } }]
+      })
+    };
+  };
+  const recognized = await requestVisionRecognition('data:image/jpeg;base64,AAAA', visionCfg);
+  ok('vision request sent chat/completions', visionCalls.length === 1 && visionCalls[0].url.endsWith('/compatible-mode/v1/chat/completions'), visionCalls[0] && visionCalls[0].url);
+  ok('vision request uses bearer key', visionCalls[0].opts.headers.Authorization === 'Bearer sk-test-secret');
+  const sentBody = JSON.parse(visionCalls[0].opts.body);
+  ok('vision request contains image', sentBody.messages[0].content.some(c => c.type === 'image_url' && c.image_url.url.startsWith('data:image/jpeg;base64,')));
+  ok('vision response normalized', recognized.length === 1 && recognized[0].options[0] === 'A. 黄河入海流', JSON.stringify(recognized));
+
+  appState.mistakes = [];
+  photoReviewItems = recognized.slice();
+  renderPhotoReview();
+  ok('photo review rendered', document.getElementById('paper-recognition-area').innerText.includes('黄河入海流'));
+  confirmPhotoReview();
+  ok('photo mistake added', appState.mistakes.length === 1 && appState.mistakes[0].source === 'photo', JSON.stringify(appState.mistakes));
+  const addedM = appState.mistakes[0];
+  ok('photo mistake keeps correct answer after shuffle', addedM.options[addedM.ans].includes('黄河入海流'), JSON.stringify(addedM));
+  ok('photo mistake has numeric id', typeof addedM.id === 'number' && addedM.id > 100);
+  ok('photo review cleared', document.getElementById('paper-recognition-area').classList.contains('hidden'));
+  photoReviewItems = recognized.slice();
+  renderPhotoReview();
+  confirmPhotoReview();
+  ok('duplicate photo mistake skipped', appState.mistakes.length === 1, String(appState.mistakes.length));
+
+  isMistakeMode = true;
+  renderQuiz();
+  ok('mistake mode renders photo question', document.querySelectorAll('#questions-list input[type=radio]').length === addedM.options.length);
+  isMistakeMode = false;
+  renderQuiz();
+
+  removeMistake(0);
+  ok('remove mistake works', appState.mistakes.length === 0);
+  renderState();
+
+  // 11. 图片压缩与完整拍照识别流程
+  const testCanvas = document.createElement('canvas');
+  testCanvas.width = 2400;
+  testCanvas.height = 1200;
+  testCanvas.getContext('2d').fillRect(0, 0, 2400, 1200);
+  const testBlob = await new Promise(r => testCanvas.toBlob(r, 'image/png'));
+  const testFile = new File([testBlob], 'paper.png', { type: 'image/png' });
+  const compressed = await compressImageForVision(testFile);
+  ok('image compressed to jpeg data url', compressed.startsWith('data:image/jpeg;base64,') && compressed.length < 500000, String(compressed.length));
+  const imgCheck = new Image();
+  await new Promise((res, rej) => { imgCheck.onload = res; imgCheck.onerror = rej; imgCheck.src = compressed; });
+  ok('compressed image max edge 1600', Math.max(imgCheck.naturalWidth, imgCheck.naturalHeight) === 1600, `${imgCheck.naturalWidth}x${imgCheck.naturalHeight}`);
+
+  await recognizePaperPhoto({ target: { files: [testFile], value: '' } });
+  ok('recognize flow populates review', photoReviewItems.length === 1 && document.getElementById('paper-recognition-area').innerText.includes('黄河入海流'), String(photoReviewItems.length));
+  cancelPhotoReview();
+  ok('cancel clears review', photoReviewItems.length === 0 && document.getElementById('paper-recognition-area').classList.contains('hidden'));
+
+  // 12. 填空题 / 解答题等非选择题支持
+  const mixedQuestions = normalizeVisionQuestions([
+    { kind: 'fill', type: 'math', q: '计算 36 + 27 = ____。', answer: ['63'], parse: '36+27=63' },
+    { kind: 'fill', type: 'chinese', q: '遥知不是雪，____。', answer: '为有暗香来', parse: '王安石《梅花》' },
+    { kind: 'choice', type: 'math', q: '选出正确的数', options: ['A. 1', 'B. 2'], ans: 1, parse: '解析' }
+  ]);
+  ok('vision keeps fill questions', mixedQuestions.length === 3 && mixedQuestions[0].kind === 'fill' && mixedQuestions[0].answers[0] === '63' && mixedQuestions[0].options.length === 0, JSON.stringify(mixedQuestions));
+  ok('vision fill string answer normalized', mixedQuestions[1].kind === 'fill' && mixedQuestions[1].answers[0] === '为有暗香来');
+  ok('vision choice kind kept', mixedQuestions[2].kind === 'choice' && mixedQuestions[2].ans === 1);
+
+  appState.mistakes = [];
+  photoReviewItems = mixedQuestions.slice(0, 1);
+  renderPhotoReview();
+  ok('photo review shows fill reference answer', document.getElementById('paper-recognition-area').innerText.includes('参考答案') && document.getElementById('paper-recognition-area').innerText.includes('63'));
+  confirmPhotoReview();
+  ok('fill mistake added', appState.mistakes.length === 1 && appState.mistakes[0].kind === 'fill' && appState.mistakes[0].answers[0] === '63', JSON.stringify(appState.mistakes));
+  ok('mistake list shows fill answer', document.getElementById('mistakes-list').innerText.includes('参考答案'));
+
+  isMistakeMode = true;
+  renderQuiz();
+  const fillInput = document.getElementById(`mistake_input_${appState.mistakes[0].id}`);
+  ok('mistake mode renders fill input', document.querySelectorAll('#questions-list input[type=radio]').length === 0 && !!fillInput);
+  fillInput.value = '６３';
+  submitQuiz();
+  await new Promise(r => setTimeout(r, 50));
+  ok('fill answer accepted and cleared', appState.mistakes.length === 0, String(appState.mistakes.length));
+
+  appState.mistakes = [{ id: 99901, kind: 'fill', type: 'math', q: '计算 36 + 27 = ____。', options: [], ans: -1, answers: ['63'], parse: '解析', _shuffled: true }];
+  renderQuiz();
+  document.getElementById('mistake_input_99901').value = '62';
+  submitQuiz();
+  await new Promise(r => setTimeout(r, 50));
+  ok('wrong fill answer stays in notebook', appState.mistakes.length === 1);
+  isMistakeMode = false;
+  renderQuiz();
+  appState.mistakes = [];
+  renderState();
+
   const pre = document.createElement('pre');
   pre.id = 'test-results';
   pre.textContent = out.join('\n');
