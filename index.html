@@ -333,7 +333,7 @@
     const DEFAULT_MASTER_KEY = "$2a$10$z.bkMrpAmXGkRtj/YgBVyOGX2vzchhej/q2TCZznPaWUsSczskr5u";
 
     // 版本信息：每次部署前更新（版本规则见 CLAUDE.md）
-    const APP_VERSION = 'v1.4.0';
+    const APP_VERSION = 'v1.4.1';
     const APP_RELEASED_AT = '2026-12-19';
 
     // 试卷拍照识别配置（仅保存在本机 localStorage，不写入 appState，避免密钥同步到云端/备份）
@@ -542,8 +542,8 @@
       if (Array.isArray(appState.mistakes)) {
         appState.mistakes = appState.mistakes.map(m => shuffleQuestion(m));
       }
-      ensurePointsHistoryBaseline('启用积分明细前已有的积分');
       migrateLegacyRedemptionHistory();
+      ensurePointsHistoryBaseline('启用积分明细前已有的积分');
       document.getElementById('sync-id').value = appState.syncId || 'kid_2026';
       document.getElementById('new-password-input').value = appState.parentPin || '8888';
     }
@@ -718,13 +718,27 @@
 
     function ensurePointsHistoryBaseline(detail) {
       if (!Array.isArray(appState.pointsHistory)) appState.pointsHistory = [];
-      if (!appState.pointsHistory.length && (appState.score || 0) > 0) {
+      const score = Number(appState.score) || 0;
+      const sum = appState.pointsHistory.reduce((s, h) => s + (Number(h && h.delta) || 0), 0);
+      const residual = score - sum;
+      if (residual === 0) return;
+      if (appState.pointsHistory.length === 0 && score <= 0) return;
+      if (residual > 0) {
+        // 期初积分包含升级前已有的积分和已花掉的旧记录，保证支出有对应来源
         appState.pointsHistory.push({
           time: new Date().toISOString(),
-          delta: appState.score,
-          balance: appState.score,
+          delta: residual,
+          balance: residual,
           reason: '期初积分',
           detail: detail || '启用积分明细前已有的积分'
+        });
+      } else {
+        appState.pointsHistory.push({
+          time: new Date().toISOString(),
+          delta: residual,
+          balance: score,
+          reason: '历史积分校准',
+          detail: '使积分明细与当前积分一致'
         });
       }
     }
@@ -2023,8 +2037,8 @@
       appState.cloudBins[syncId] = binId;
       if (!hasCloudHistory) {
         appState.pointsHistory = [];
-        ensurePointsHistoryBaseline('同步云端后已有的积分');
         migrateLegacyRedemptionHistory();
+        ensurePointsHistoryBaseline('同步云端后已有的积分');
       }
       appState.dirty = false;
       appState.lastSyncAt = cloud.lastSyncAt || new Date().toISOString();
@@ -2276,8 +2290,8 @@
           appState.dailyResults = appState.dailyResults || {};
           if (!Array.isArray(data.pointsHistory)) {
             appState.pointsHistory = [];
-            ensurePointsHistoryBaseline('从备份恢复时已有的积分');
             migrateLegacyRedemptionHistory();
+            ensurePointsHistoryBaseline('从备份恢复时已有的积分');
           }
           appState.dirty = true; // 导入的数据需要上传，避免下次打开被云端旧数据覆盖
           document.getElementById('sync-id').value = appState.syncId || 'kid_2026';

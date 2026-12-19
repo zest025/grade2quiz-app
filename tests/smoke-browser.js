@@ -450,6 +450,16 @@
   migrateLegacyRedemptionHistory();
   ok('legacy redemption migration idempotent', appState.pointsHistory.length === 1);
 
+  appState.pointsHistory = [];
+  appState.redemptionHistory = [{ name: '旧奖品', cost: 5, time: '12/1 10:00' }];
+  appState.score = 0;
+  migrateLegacyRedemptionHistory();
+  ensurePointsHistoryBaseline('启用积分明细前已有的积分');
+  ok('legacy redemption gets matching opening income', appState.pointsHistory.length === 2 && appState.pointsHistory.some(h => h.reason === '期初积分' && h.delta === 5), JSON.stringify(appState.pointsHistory));
+  migrateLegacyRedemptionHistory();
+  ensurePointsHistoryBaseline('启用积分明细前已有的积分');
+  ok('ledger reconciliation is idempotent', appState.pointsHistory.length === 2, String(appState.pointsHistory.length));
+
   const pre = document.createElement('pre');
   pre.id = 'test-results';
   pre.textContent = out.join('\n');
