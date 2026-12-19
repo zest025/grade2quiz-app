@@ -259,7 +259,7 @@
 
     <!-- 📊 错题本与积分商城上下独立分行排布 -->
     <div class="space-y-4 sm:space-y-6 no-print">
-      
+
       <!-- 📖 错题自动收集本 -->
       <section id="mistakes-container" class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100">
         <div class="flex justify-between items-center mb-3 gap-2 flex-wrap">
@@ -289,7 +289,7 @@
         <p class="text-[11px] text-gray-400 mt-3 pt-2 border-t">提示：答对错题后，系统会自动将其从错题本中移除。</p>
       </section>
 
-      <!-- 🎁 积分心愿兑换商城与历史记录 -->
+      <!-- 🎁 积分心愿兑换商城 -->
       <section id="shop-container" class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4">
         <div>
           <div class="flex justify-between items-center mb-3">
@@ -305,22 +305,20 @@
             <!-- 动态渲染 -->
           </div>
         </div>
-
-        <!-- 📜 兑换历史记录区 -->
-        <div class="pt-3 border-t border-gray-100">
-          <div class="flex justify-between items-center mb-2">
-            <h4 class="text-xs font-bold text-gray-600 flex items-center gap-1">
-              <span>📜</span> 积分兑换历史记录
-            </h4>
-            <span id="history-count" class="text-[10px] text-gray-400">共 0 条</span>
-          </div>
-          <div id="redemption-history-list" class="space-y-1.5 text-[11px] text-gray-500">
-            <p class="text-gray-400 italic">暂无兑换记录，快去攒积分吧！</p>
-          </div>
-        </div>
       </section>
 
     </div>
+
+    <!-- 📊 积分明细与兑换记录（页面最底部，默认收起，点击展开） -->
+    <section id="points-history-container" class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-gray-100 no-print mt-4 sm:mt-6">
+      <div class="flex justify-between items-center cursor-pointer select-none gap-2" onclick="togglePointsHistory()">
+        <h3 class="text-base sm:text-lg font-bold text-yellow-700 flex items-center gap-2 font-kuaile">
+          <span>📊</span> 积分明细与兑换记录
+        </h3>
+        <span id="points-history-toggle-icon" class="text-xs bg-gray-100 text-gray-600 px-2.5 py-1 rounded-md whitespace-nowrap">展开查看 🔽</span>
+      </div>
+      <div id="points-history-content" class="hidden mt-3 pt-3 border-t border-gray-100"></div>
+    </section>
 
   </main>
 
@@ -335,7 +333,7 @@
     const DEFAULT_MASTER_KEY = "$2a$10$z.bkMrpAmXGkRtj/YgBVyOGX2vzchhej/q2TCZznPaWUsSczskr5u";
 
     // 版本信息：每次部署前更新（版本规则见 CLAUDE.md）
-    const APP_VERSION = 'v1.3.0';
+    const APP_VERSION = 'v1.4.0';
     const APP_RELEASED_AT = '2026-12-19';
 
     // 试卷拍照识别配置（仅保存在本机 localStorage，不写入 appState，避免密钥同步到云端/备份）
@@ -460,6 +458,9 @@
     let photoRecognizing = false;
     let photoReviewShowAnswers = false;
     let showMistakeAnswers = false;
+    let showPointsHistory = false;
+    let pointsHistoryFilter = 'all';
+    let pointsHistorySearch = '';
 
     let appState = {
       score: 0,
@@ -475,6 +476,7 @@
       redemptionHistory: [],
       completedDates: [],
       dailyResults: {},
+      pointsHistory: [],
       cloudBins: {},
       lastSyncAt: '',
       dirty: false,
@@ -540,6 +542,8 @@
       if (Array.isArray(appState.mistakes)) {
         appState.mistakes = appState.mistakes.map(m => shuffleQuestion(m));
       }
+      ensurePointsHistoryBaseline('启用积分明细前已有的积分');
+      migrateLegacyRedemptionHistory();
       document.getElementById('sync-id').value = appState.syncId || 'kid_2026';
       document.getElementById('new-password-input').value = appState.parentPin || '8888';
     }
@@ -707,6 +711,201 @@
       }
     }
 
+    function calcStreakBonus(streak) {
+      if (!streak || streak < 2) return 0;
+      return streak % 7 === 0 ? streak * 2 : streak;
+    }
+
+    function ensurePointsHistoryBaseline(detail) {
+      if (!Array.isArray(appState.pointsHistory)) appState.pointsHistory = [];
+      if (!appState.pointsHistory.length && (appState.score || 0) > 0) {
+        appState.pointsHistory.push({
+          time: new Date().toISOString(),
+          delta: appState.score,
+          balance: appState.score,
+          reason: '期初积分',
+          detail: detail || '启用积分明细前已有的积分'
+        });
+      }
+    }
+
+    // 旧版本只有 redemptionHistory，升级后合并进积分明细分；按名称+分值去重，避免与新版流水重复
+    function migrateLegacyRedemptionHistory() {
+      const legacy = Array.isArray(appState.redemptionHistory) ? appState.redemptionHistory : [];
+      if (!legacy.length) return;
+      if (!Array.isArray(appState.pointsHistory)) appState.pointsHistory = [];
+      const keyOf = (name, cost) => `${name}||${cost}`;
+      const existing = {};
+      appState.pointsHistory.forEach(h => {
+        if (h && h.reason === '兑换心愿' && (h.delta || 0) < 0) {
+          const key = keyOf(h.detail || '', -h.delta);
+          existing[key] = (existing[key] || 0) + 1;
+        }
+      });
+      legacy.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const name = String(item.name || '');
+        const cost = Number(item.cost);
+        if (!name || !Number.isFinite(cost) || cost <= 0) return;
+        const key = keyOf(name, cost);
+        if (existing[key] > 0) {
+          existing[key]--;
+          return;
+        }
+        appState.pointsHistory.push({
+          time: item.time || '',
+          delta: -cost,
+          balance: null,
+          reason: '兑换心愿',
+          detail: name,
+          legacy: true
+        });
+      });
+    }
+
+    function recordPointsChange(delta, reason, detail) {
+      if (!delta) return;
+      if (!Array.isArray(appState.pointsHistory)) appState.pointsHistory = [];
+      appState.pointsHistory.unshift({
+        time: new Date().toISOString(),
+        delta,
+        balance: appState.score || 0,
+        reason,
+        detail: detail || ''
+      });
+      // 最多保留最近 300 条，避免本地和云端数据无限增长
+      if (appState.pointsHistory.length > 300) appState.pointsHistory.length = 300;
+    }
+
+    function formatPointsTime(time) {
+      if (!time) return '';
+      if (typeof time === 'string' && !/^\d{4}-\d{2}-\d{2}/.test(time)) return time;
+      const d = new Date(time);
+      if (isNaN(d.getTime())) return String(time);
+      try {
+        return d.toLocaleString('zh-CN', {
+          month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
+      } catch (e) {
+        return String(time);
+      }
+    }
+
+    function getFilteredPointsHistory() {
+      const history = Array.isArray(appState.pointsHistory) ? appState.pointsHistory : [];
+      const kw = (pointsHistorySearch || '').trim().toLowerCase();
+      return history.filter(h => {
+        if (!h || typeof h !== 'object') return false;
+        const delta = Number(h.delta) || 0;
+        if (pointsHistoryFilter === 'income' && delta <= 0) return false;
+        if (pointsHistoryFilter === 'expense' && delta >= 0) return false;
+        if (kw) {
+          const text = `${h.reason || ''} ${h.detail || ''}`.toLowerCase();
+          if (!text.includes(kw)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderPointsHistoryList() {
+      const listEl = document.getElementById('points-history-list');
+      if (!listEl) return;
+      const history = Array.isArray(appState.pointsHistory) ? appState.pointsHistory : [];
+      const filtered = getFilteredPointsHistory();
+      const recent = filtered.slice(0, 100);
+      const filterLabel = pointsHistoryFilter === 'income' ? '收入' : (pointsHistoryFilter === 'expense' ? '支出' : '全部');
+      const summary = `<div class="flex justify-between items-center text-[10px] text-gray-400 mb-1">
+        <span>当前筛选：${filterLabel} · 共 ${filtered.length} 条</span>
+        ${filtered.length > recent.length ? `<span>仅显示最近 ${recent.length} 条</span>` : ''}
+      </div>`;
+      if (recent.length === 0) {
+        listEl.innerHTML = summary + `<p class="text-gray-400 italic text-xs">${history.length === 0 ? '暂无积分变动记录。' : '没有符合条件的积分记录。'}</p>`;
+        return;
+      }
+      listEl.innerHTML = summary + `
+        <div class="space-y-1.5 max-h-72 overflow-y-auto text-xs">
+          ${recent.map(h => `
+            <div class="flex justify-between items-start gap-2 p-2 rounded-lg bg-gray-50 border border-gray-100">
+              <div class="min-w-0">
+                <div class="font-medium text-gray-700">${escapeHtml(h.reason || '积分变动')}</div>
+                ${h.detail ? `<div class="text-[11px] text-gray-500 mt-0.5">${escapeHtml(h.detail)}</div>` : ''}
+                <div class="text-[10px] text-gray-400 mt-0.5">${escapeHtml(formatPointsTime(h.time))}</div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="font-bold ${(h.delta || 0) >= 0 ? 'text-green-600' : 'text-red-500'}">${(h.delta || 0) >= 0 ? '+' : ''}${h.delta || 0}</div>
+                ${typeof h.balance === 'number' ? `<div class="text-[10px] text-gray-400">余额 ${h.balance}</div>` : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function setPointsHistoryFilter(mode) {
+      if (mode !== 'all' && mode !== 'income' && mode !== 'expense') return;
+      pointsHistoryFilter = mode;
+      renderPointsHistory();
+    }
+
+    function setPointsHistorySearch(value) {
+      pointsHistorySearch = String(value || '');
+      renderPointsHistoryList();
+    }
+
+    function togglePointsHistory() {
+      showPointsHistory = !showPointsHistory;
+      renderPointsHistory();
+    }
+
+    function renderPointsHistory() {
+      const content = document.getElementById('points-history-content');
+      const icon = document.getElementById('points-history-toggle-icon');
+      if (!content || !icon) return;
+      if (!showPointsHistory) {
+        content.classList.add('hidden');
+        content.innerHTML = '';
+        icon.innerText = '展开查看 🔽';
+        return;
+      }
+      content.classList.remove('hidden');
+      icon.innerText = '收起 🔼';
+      const history = Array.isArray(appState.pointsHistory) ? appState.pointsHistory : [];
+      const totalEarned = history.reduce((sum, h) => sum + ((h.delta || 0) > 0 ? h.delta : 0), 0);
+      const totalSpent = history.reduce((sum, h) => sum + ((h.delta || 0) < 0 ? -h.delta : 0), 0);
+      const btnClass = (mode) => mode === pointsHistoryFilter
+        ? 'bg-yellow-500 text-white border-yellow-500'
+        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50';
+      content.innerHTML = `
+        <div class="grid grid-cols-3 gap-2 text-center mb-3">
+          <div class="bg-yellow-50 border border-yellow-200 rounded-xl p-2">
+            <div class="text-[10px] text-yellow-700">当前积分</div>
+            <div class="text-lg font-bold text-yellow-600 font-kuaile">${appState.score || 0}</div>
+          </div>
+          <div class="bg-green-50 border border-green-200 rounded-xl p-2">
+            <div class="text-[10px] text-green-700">累计获得</div>
+            <div class="text-lg font-bold text-green-600 font-kuaile">+${totalEarned}</div>
+          </div>
+          <div class="bg-red-50 border border-red-200 rounded-xl p-2">
+            <div class="text-[10px] text-red-700">累计兑换/扣除</div>
+            <div class="text-lg font-bold text-red-500 font-kuaile">-${totalSpent}</div>
+          </div>
+        </div>
+        <p class="text-[11px] text-gray-500 bg-orange-50 border border-orange-100 rounded-lg p-2 mb-2 leading-relaxed">
+          🔥 连续打卡奖励：第 2 天起，每天额外奖励与连续天数相同的积分；连续天数为 7 的倍数时奖励翻倍（如第 7 天 +14 分、第 14 天 +28 分），第 1 天不额外奖励。当前连续打卡 <strong>${appState.streak || 0}</strong> 天。
+        </p>
+        <div class="flex flex-col sm:flex-row gap-2 mb-2">
+          <div class="flex gap-1.5">
+            <button onclick="setPointsHistoryFilter('all')" class="px-3 py-1.5 rounded-lg border text-xs font-bold transition ${btnClass('all')}">全部</button>
+            <button onclick="setPointsHistoryFilter('income')" class="px-3 py-1.5 rounded-lg border text-xs font-bold transition ${btnClass('income')}">收入</button>
+            <button onclick="setPointsHistoryFilter('expense')" class="px-3 py-1.5 rounded-lg border text-xs font-bold transition ${btnClass('expense')}">支出</button>
+          </div>
+          <input type="text" id="points-history-search-input" value="${escapeHtml(pointsHistorySearch)}" oninput="setPointsHistorySearch(this.value)" placeholder="搜索原因或明细，如：兑换、打卡" class="border rounded-lg px-2.5 py-1.5 text-xs flex-1 focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white">
+        </div>
+        <div id="points-history-list"></div>
+      `;
+      renderPointsHistoryList();
+    }
+
     function renderState() {
       document.getElementById('current-score').innerText = appState.score;
       document.getElementById('streak-days').innerText = `${appState.streak || 0} 天`;
@@ -762,25 +961,6 @@
         `;
       }).join('');
 
-      const historyListEl = document.getElementById('redemption-history-list');
-      const historyCountEl = document.getElementById('history-count');
-      const historyData = appState.redemptionHistory || [];
-      
-      historyCountEl.innerText = `共 ${historyData.length} 条`;
-      if (historyData.length === 0) {
-        historyListEl.innerHTML = `<p class="text-gray-400 italic">暂无兑换记录，快去攒积分吧！</p>`;
-      } else {
-        historyListEl.innerHTML = historyData.map((h, idx) => `
-          <div class="flex justify-between items-center p-2 bg-gray-50 rounded border border-gray-100">
-            <div>
-              <span class="font-bold text-gray-700">${h.name}</span>
-              <span class="text-yellow-600 font-bold ml-1">(-${h.cost}分)</span>
-            </div>
-            <span class="text-[10px] text-gray-400">${h.time}</span>
-          </div>
-        `).join('');
-      }
-
       const pManageList = document.getElementById('parent-rewards-manage-list');
       if (pManageList) {
         if (appState.rewards.length === 0) {
@@ -811,6 +991,7 @@
         }
       }
 
+      renderPointsHistory();
       saveLocalStorage();
     }
 
@@ -1645,30 +1826,38 @@
           bonusEarned = 5;
         }
 
-        const totalEarned = earned + bonusEarned;
+        const nowStr = new Date().toDateString();
+        let streakIncremented = false;
+        if (appState.lastCheckInDate !== nowStr) {
+          appState.streak = (appState.streak || 0) + 1;
+          appState.lastCheckInDate = nowStr;
+          streakIncremented = true;
+        }
+        const streakBonus = streakIncremented ? calcStreakBonus(appState.streak) : 0;
+        const totalEarned = earned + bonusEarned + streakBonus;
         appState.score += totalEarned;
+        if (earned > 0) recordPointsChange(earned, '每日答题 · 基础题', `答对 ${earned} 题（每题 1 分）`);
+        if (bonusEarned > 0) recordPointsChange(bonusEarned, '每日附加挑战题', '附加挑战题答对 +5 分');
+        if (streakBonus > 0) recordPointsChange(streakBonus, '连续打卡奖励', `连续打卡第 ${appState.streak} 天${appState.streak % 7 === 0 ? '（7 的倍数双倍奖励）' : ''}`);
         appState.completedDates.push(today);
         appState.dailyResults = appState.dailyResults || {};
-        appState.dailyResults[today] = { base: earned, bonus: bonusEarned, total: totalEarned };
+        appState.dailyResults[today] = { base: earned, bonus: bonusEarned, streakBonus, total: totalEarned };
         // 只保留最近 60 天的答题记录，避免本地与云端数据无限增长
         const resultDates = Object.keys(appState.dailyResults).sort();
         while (resultDates.length > 60) delete appState.dailyResults[resultDates.shift()];
 
-        const nowStr = new Date().toDateString();
-        if (appState.lastCheckInDate !== nowStr) {
-          appState.streak = (appState.streak || 0) + 1;
-          appState.lastCheckInDate = nowStr;
-        }
-
         renderState();
         renderQuiz();
         const bonusText = bonusAnswered ? `附加题得分：${bonusEarned}分` : '附加题未作答（不影响提交）';
+        const streakText = streakBonus > 0
+          ? `连续打卡 ${appState.streak} 天额外奖励：${streakBonus} 分${appState.streak % 7 === 0 ? '（双倍）' : ''}，`
+          : (streakIncremented && appState.streak === 1 ? '连续打卡第 1 天（连续第 2 天起有额外奖励），' : '');
 
         if (totalEarned >= 8) {
           triggerFireworks();
-          alert(`太棒了！表现极其优异！基础题 ${earned} 分 + 附加挑战题 ${bonusEarned} 分，本次共获得 ${totalEarned} 积分！🏆`);
+          alert(`太棒了！表现极其优异！基础题 ${earned} 分 + 附加挑战题 ${bonusEarned} 分${streakBonus > 0 ? ` + 连续打卡奖励 ${streakBonus} 分` : ''}，本次共获得 ${totalEarned} 积分！🏆`);
         } else {
-          alert(`答题完成！基础题得分：${earned}分，${bonusText}，本次共获得 ${totalEarned} 积分，累计积分：${appState.score}`);
+          alert(`答题完成！基础题得分：${earned}分，${bonusText}，${streakText}本次共获得 ${totalEarned} 积分，累计积分：${appState.score}`);
         }
 
         uploadToCloud(true);
@@ -1733,7 +1922,8 @@
       if (appState.score >= r.cost) {
         if (confirm(`确定花费 ${r.cost} 积分兑换“${r.name}”吗？`)) {
           appState.score -= r.cost;
-          
+          recordPointsChange(-r.cost, '兑换心愿', r.name);
+
           if (!appState.redemptionHistory) appState.redemptionHistory = [];
           const timeStr = new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
           appState.redemptionHistory.unshift({ name: r.name, cost: r.cost, time: timeStr });
@@ -1750,7 +1940,10 @@
     function updateScoreManually() {
       const val = parseInt(document.getElementById('manual-score-input').value);
       if (!isNaN(val) && val >= 0) {
+        const oldScore = appState.score || 0;
+        const delta = val - oldScore;
         appState.score = val;
+        if (delta !== 0) recordPointsChange(delta, '家长手动调整积分', `从 ${oldScore} 分调整为 ${val} 分`);
         renderState();
         alert(`积分已手动调整为：${val}`);
         uploadToCloud(true);
@@ -1824,9 +2017,15 @@
 
     // 用云端记录替换本地状态，并清掉本机“未同步”标记
     function applyCloudRecord(cloud, binId, syncId) {
+      const hasCloudHistory = Array.isArray(cloud.pointsHistory);
       appState = { ...appState, ...cloud };
       appState.cloudBins = appState.cloudBins || {};
       appState.cloudBins[syncId] = binId;
+      if (!hasCloudHistory) {
+        appState.pointsHistory = [];
+        ensurePointsHistoryBaseline('同步云端后已有的积分');
+        migrateLegacyRedemptionHistory();
+      }
       appState.dirty = false;
       appState.lastSyncAt = cloud.lastSyncAt || new Date().toISOString();
       lastSyncFailed = false;
@@ -2075,6 +2274,11 @@
           appState = { ...appState, ...data };
           appState.cloudBins = appState.cloudBins || {};
           appState.dailyResults = appState.dailyResults || {};
+          if (!Array.isArray(data.pointsHistory)) {
+            appState.pointsHistory = [];
+            ensurePointsHistoryBaseline('从备份恢复时已有的积分');
+            migrateLegacyRedemptionHistory();
+          }
           appState.dirty = true; // 导入的数据需要上传，避免下次打开被云端旧数据覆盖
           document.getElementById('sync-id').value = appState.syncId || 'kid_2026';
           saveLocalStorage();

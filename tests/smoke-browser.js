@@ -366,6 +366,90 @@
   appState.mistakes = [];
   renderState();
 
+  // 13. 连续打卡奖励与积分明细
+  ok('streak bonus calculation', calcStreakBonus(1) === 0 && calcStreakBonus(2) === 2 && calcStreakBonus(6) === 6 && calcStreakBonus(7) === 14 && calcStreakBonus(14) === 28, `${calcStreakBonus(1)},${calcStreakBonus(2)},${calcStreakBonus(7)},${calcStreakBonus(14)}`);
+
+  if (typeof confetti !== 'function') window.confetti = () => {};
+  appState.completedDates = [];
+  appState.dailyResults = {};
+  appState.score = 0;
+  appState.pointsHistory = [];
+  appState.streak = 1;
+  appState.lastCheckInDate = new Date(Date.now() - 86400000).toDateString();
+  isMistakeMode = false;
+  renderAll();
+  currentQuizData.slice(0, 2).forEach(q => {
+    const el = document.querySelector(`input[name="q_${q.id}"][value="${q.ans}"]`);
+    if (el) el.checked = true;
+  });
+  const bonusAnswerEl = document.querySelector(`input[name="bonus_q_${currentBonusData.id}"][value="${currentBonusData.ans}"]`);
+  if (bonusAnswerEl) bonusAnswerEl.checked = true;
+  submitQuiz();
+  await new Promise(r => setTimeout(r, 50));
+  ok('streak day 2 awards bonus', appState.streak === 2 && appState.score === 9, `streak=${appState.streak} score=${appState.score}`);
+  ok('daily result records streak bonus', appState.dailyResults[today] && appState.dailyResults[today].streakBonus === 2 && appState.dailyResults[today].total === 9, JSON.stringify(appState.dailyResults[today]));
+  ok('points ledger has three entries', appState.pointsHistory.length === 3 && appState.pointsHistory.some(h => h.reason.includes('连续打卡奖励') && h.delta === 2) && appState.pointsHistory.some(h => h.reason.includes('附加') && h.delta === 5) && appState.pointsHistory.some(h => h.reason.includes('基础题') && h.delta === 2), JSON.stringify(appState.pointsHistory));
+  ok('points ledger balance matches score', appState.pointsHistory[0].balance === 9);
+
+  appState.completedDates = [];
+  delete appState.dailyResults[today];
+  appState.score = 0;
+  appState.pointsHistory = [];
+  appState.streak = 6;
+  appState.lastCheckInDate = new Date(Date.now() - 86400000).toDateString();
+  renderAll();
+  submitQuiz();
+  await new Promise(r => setTimeout(r, 50));
+  ok('7-day streak doubles bonus', appState.streak === 7 && appState.score === 14 && appState.pointsHistory[0].delta === 14 && appState.pointsHistory[0].detail.includes('双倍'), JSON.stringify(appState.pointsHistory[0]));
+
+  appState.completedDates = [];
+  delete appState.dailyResults[today];
+  appState.score = 0;
+  appState.pointsHistory = [];
+  appState.streak = 0;
+  appState.lastCheckInDate = '';
+  renderAll();
+  submitQuiz();
+  await new Promise(r => setTimeout(r, 50));
+  ok('streak day 1 has no bonus', appState.streak === 1 && appState.score === 0 && appState.pointsHistory.length === 0, `streak=${appState.streak} score=${appState.score} history=${appState.pointsHistory.length}`);
+
+  appState.score = 30;
+  appState.pointsHistory = [];
+  appState.rewards = [{ name: '测试奖品', cost: 10 }];
+  renderAll();
+  redeemReward(0);
+  ok('redemption recorded in ledger', appState.score === 20 && appState.pointsHistory.length === 1 && appState.pointsHistory[0].delta === -10 && appState.pointsHistory[0].reason.includes('兑换'), JSON.stringify(appState.pointsHistory));
+  document.getElementById('manual-score-input').value = '25';
+  updateScoreManually();
+  ok('manual adjustment recorded in ledger', appState.pointsHistory.length === 2 && appState.pointsHistory[0].delta === 5 && appState.pointsHistory[0].balance === 25 && appState.pointsHistory[0].reason.includes('手动'), JSON.stringify(appState.pointsHistory));
+
+  ok('points history collapsed by default', document.getElementById('points-history-content').classList.contains('hidden'));
+  ok('points history at page bottom', document.querySelector('main').lastElementChild && document.querySelector('main').lastElementChild.id === 'points-history-container');
+  ok('old separate redemption history removed', !document.getElementById('redemption-history-list') && !document.getElementById('history-count'));
+  togglePointsHistory();
+  ok('points history expands with entries', !document.getElementById('points-history-content').classList.contains('hidden') && document.getElementById('points-history-content').innerText.includes('测试奖品'), document.getElementById('points-history-content').innerText.slice(0, 80));
+  setPointsHistoryFilter('income');
+  const historyContentEl = document.getElementById('points-history-content');
+  ok('points filter income only', historyContentEl.innerText.includes('家长手动调整积分') && !historyContentEl.innerText.includes('测试奖品'), historyContentEl.innerText.slice(0, 120));
+  setPointsHistoryFilter('expense');
+  ok('points filter expense only', historyContentEl.innerText.includes('测试奖品') && !historyContentEl.innerText.includes('家长手动调整积分'), historyContentEl.innerText.slice(0, 120));
+  setPointsHistoryFilter('all');
+  setPointsHistorySearch('测试');
+  const historyListEl = document.getElementById('points-history-list');
+  ok('points search filters list', historyListEl.innerText.includes('测试奖品') && !historyListEl.innerText.includes('家长手动调整积分'), historyListEl.innerText.slice(0, 100));
+  setPointsHistorySearch('没有这个记录');
+  ok('points search empty state', historyListEl.innerText.includes('没有符合条件'));
+  setPointsHistorySearch('');
+  togglePointsHistory();
+  ok('points history collapses again', document.getElementById('points-history-content').classList.contains('hidden'));
+
+  appState.pointsHistory = [];
+  appState.redemptionHistory = [{ name: '旧奖品', cost: 15, time: '12/1 10:00' }];
+  migrateLegacyRedemptionHistory();
+  ok('legacy redemption migrated to ledger', appState.pointsHistory.length === 1 && appState.pointsHistory[0].delta === -15 && appState.pointsHistory[0].detail === '旧奖品', JSON.stringify(appState.pointsHistory));
+  migrateLegacyRedemptionHistory();
+  ok('legacy redemption migration idempotent', appState.pointsHistory.length === 1);
+
   const pre = document.createElement('pre');
   pre.id = 'test-results';
   pre.textContent = out.join('\n');
