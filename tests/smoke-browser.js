@@ -227,6 +227,16 @@
   maybeImportVisionFromHash();
   ok('vision hash link auto-imports', getVisionConfig().apiKey === 'sk-test-secret' && document.getElementById('vision-api-key').value === 'sk-test-secret', JSON.stringify(getVisionConfig()));
 
+  document.getElementById('vision-share-link').value = '';
+  showVisionShareQr();
+  if (typeof qrcode === 'function') {
+    const qrImgEl = document.getElementById('vision-share-qr-img');
+    ok('vision QR generated', document.getElementById('vision-share-link').value.includes('#vision=') && qrImgEl.src.startsWith('data:image/'), qrImgEl.src.slice(0, 30));
+    ok('vision QR panel visible', !document.getElementById('vision-share-qr').classList.contains('hidden'));
+  } else {
+    out.push('SKIP vision QR library not loaded (fallback path)');
+  }
+
   const parsedJson = extractJsonResult('```json\n[{"type":"数学","q":"计算 12 + 9","options":["A. 21","B. 20","C. 19","D. 22"],"ans":"A","parse":"12+9=21"}]\n```');
   const normalized = normalizeVisionQuestions(parsedJson);
   ok('vision JSON fenced parse', normalized.length === 1 && normalized[0].type === 'math', JSON.stringify(normalized));

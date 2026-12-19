@@ -7,6 +7,13 @@
   <!-- Tailwind CSS & Cartoon Font & Canvas Confetti -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <!-- 二维码生成库（用于手机扫码导入识别设置），unpkg 失败时回退 jsDelivr -->
+  <script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script>
+    if (typeof qrcode !== 'function') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"><\/script>');
+    }
+  </script>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap">
   <style>
     .font-kuaile { font-family: 'ZCOOL KuaiLe', cursive, sans-serif; }
@@ -194,11 +201,16 @@
             <input type="password" id="vision-api-key" autocomplete="off" placeholder="API Key（仅存本机）" class="border rounded-xl px-3 py-2 text-xs w-full focus:outline-none focus:ring-2 focus:ring-blue-400">
             <button onclick="saveVisionConfig()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-2 rounded-xl font-bold shadow transition">💾 保存识别设置</button>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button onclick="shareVisionConfig()" class="bg-indigo-500 hover:bg-indigo-600 text-white text-xs py-2 rounded-xl font-bold shadow transition">🔗 生成手机同步链接</button>
             <button onclick="copyVisionShareLink()" class="bg-white border border-indigo-300 hover:bg-indigo-50 text-indigo-600 text-xs py-2 rounded-xl font-bold transition">📋 复制同步链接</button>
+            <button onclick="showVisionShareQr()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs py-2 rounded-xl font-bold shadow transition">📱 生成扫码二维码</button>
           </div>
           <input type="text" id="vision-share-link" readonly placeholder="生成后点「复制同步链接」，发到手机打开即可自动导入" class="border rounded-xl px-3 py-2 text-[11px] w-full bg-white text-gray-500">
+          <div id="vision-share-qr" class="hidden bg-white rounded-xl border border-indigo-200 p-3 text-center space-y-2">
+            <img id="vision-share-qr-img" alt="手机扫码导入识别设置" class="mx-auto w-44 h-44 rounded-lg">
+            <p class="text-[11px] text-gray-600">用手机相机扫码，在浏览器中打开即可自动导入识别设置（二维码含 API Key，请勿外传）。</p>
+          </div>
           <div class="flex gap-2">
             <input type="text" id="vision-import-input" placeholder="手机上粘贴收到的链接或分享码" class="border rounded-xl px-3 py-2 text-xs flex-1 focus:outline-none focus:ring-2 focus:ring-blue-400">
             <button onclick="importVisionShareCode()" class="bg-gray-700 hover:bg-gray-800 text-white text-xs px-3 py-2 rounded-xl font-bold whitespace-nowrap">📥 导入设置</button>
@@ -323,8 +335,8 @@
     const DEFAULT_MASTER_KEY = "$2a$10$z.bkMrpAmXGkRtj/YgBVyOGX2vzchhej/q2TCZznPaWUsSczskr5u";
 
     // 版本信息：每次部署前更新（版本规则见 CLAUDE.md）
-    const APP_VERSION = 'v1.2.1';
-    const APP_RELEASED_AT = '2026-12-18';
+    const APP_VERSION = 'v1.3.0';
+    const APP_RELEASED_AT = '2026-12-19';
 
     // 试卷拍照识别配置（仅保存在本机 localStorage，不写入 appState，避免密钥同步到云端/备份）
     const VISION_CONFIG_KEY = 'grade2_vision_config';
@@ -983,8 +995,16 @@
       const cfg = getVisionConfigFromForm();
       if (!cfg) return;
       localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
+      hideVisionShareQr();
       updateVisionConfigStatus();
       alert('✅ 试卷拍照识别设置已保存到本机。');
+    }
+
+    function hideVisionShareQr() {
+      const box = document.getElementById('vision-share-qr');
+      if (box) box.classList.add('hidden');
+      const img = document.getElementById('vision-share-qr-img');
+      if (img) img.removeAttribute('src');
     }
 
     function encodeVisionShareCode(cfg) {
@@ -1040,6 +1060,7 @@
       if (!cfg) return;
       // 同步链接基于当前表单的配置，同时保存到本机
       localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
+      hideVisionShareQr();
       updateVisionConfigStatus();
       const code = encodeVisionShareCode(cfg);
       const link = `${location.href.split('#')[0]}#vision=${code}`;
@@ -1050,6 +1071,34 @@
       }).catch(() => {
         alert('✅ 已生成同步链接，请手动长按/复制下方输入框里的链接发到手机。');
       });
+    }
+
+    function showVisionShareQr() {
+      const cfg = getVisionConfigFromForm();
+      if (!cfg) return;
+      localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
+      updateVisionConfigStatus();
+      const code = encodeVisionShareCode(cfg);
+      const link = `${location.href.split('#')[0]}#vision=${code}`;
+      const linkEl = document.getElementById('vision-share-link');
+      if (linkEl) linkEl.value = link;
+      const box = document.getElementById('vision-share-qr');
+      const img = document.getElementById('vision-share-qr-img');
+      if (typeof qrcode !== 'function') {
+        hideVisionShareQr();
+        alert('二维码组件加载失败（可能网络不通），请改用「生成手机同步链接」或「复制同步链接」。');
+        return;
+      }
+      try {
+        const qr = qrcode(0, 'M');
+        qr.addData(link);
+        qr.make();
+        img.src = qr.createDataURL(6, 4);
+        box.classList.remove('hidden');
+      } catch (e) {
+        hideVisionShareQr();
+        alert('链接内容过长，无法生成二维码，请改用链接方式导入。');
+      }
     }
 
     function copyVisionShareLink() {
@@ -1082,6 +1131,7 @@
       }
       localStorage.setItem(VISION_CONFIG_KEY, JSON.stringify(cfg));
       if (input) input.value = '';
+      hideVisionShareQr();
       loadVisionConfigToForm();
       alert('✅ 已导入试卷拍照识别设置，可以直接使用「拍照识别错题」了。');
     }
