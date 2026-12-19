@@ -130,21 +130,6 @@
           <span class="text-gray-400 text-[11px]">初始密码：<strong>8888</strong></span>
         </div>
 
-        <!-- 🎁 家长专享：心愿奖品统一管理区 -->
-        <div class="bg-yellow-50 p-3.5 rounded-xl border border-yellow-200 space-y-3">
-          <h3 class="text-xs font-bold text-yellow-800 flex items-center gap-1">
-            <span>🎁</span> 家长专享：心愿奖品统一管理区
-          </h3>
-          <div class="flex gap-2">
-            <input type="text" id="reward-name" placeholder="心愿名称 (例: 选一本绘本)" class="border rounded-xl px-3 py-1.5 text-xs flex-1 focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white">
-            <input type="number" id="reward-cost" placeholder="积分" class="border rounded-xl px-3 py-1.5 text-xs w-20 focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white">
-            <button onclick="addReward()" class="bg-yellow-500 hover:bg-yellow-600 text-white text-xs px-4 py-1.5 rounded-xl font-bold shadow transition whitespace-nowrap">➕ 添加奖品</button>
-          </div>
-          <div id="parent-rewards-manage-list" class="space-y-2 max-h-48 overflow-y-auto text-xs border-t border-yellow-200 pt-2">
-            <!-- 动态渲染 -->
-          </div>
-        </div>
-
         <!-- 云端同步配置 -->
         <div class="space-y-3">
           <div class="flex justify-between items-center gap-2">
@@ -296,12 +281,27 @@
             <h3 class="text-base sm:text-lg font-bold text-yellow-600 flex items-center gap-2 font-kuaile">
               <span>🎁</span> 积分心愿兑换商城
             </h3>
-            <button onclick="toggleParentSettings()" class="text-[11px] bg-yellow-100 text-yellow-800 hover:bg-yellow-200 px-2 py-1 rounded-lg font-bold transition">
+            <button id="shop-rewards-manage-btn" onclick="toggleShopRewardsManage()" class="text-[11px] bg-yellow-100 text-yellow-800 hover:bg-yellow-200 px-2 py-1 rounded-lg font-bold transition">
               🔒 家长设置
             </button>
           </div>
           <!-- 调整为网格布局：手机端1列，平板及电脑端2列或3列，一行多个 -->
           <div id="rewards-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+            <!-- 动态渲染 -->
+          </div>
+        </div>
+
+        <!-- 🎁 心愿奖品管理（合并在商城内，点击右上角家长设置展开） -->
+        <div id="shop-rewards-manage" class="hidden bg-yellow-50 p-3.5 rounded-xl border border-yellow-200 space-y-3">
+          <h3 class="text-xs font-bold text-yellow-800 flex items-center gap-1">
+            <span>🎁</span> 家长专享：心愿奖品管理区（添加 / 修改 / 删除）
+          </h3>
+          <div class="flex gap-2">
+            <input type="text" id="reward-name" placeholder="心愿名称 (例: 选一本绘本)" class="border rounded-xl px-3 py-1.5 text-xs flex-1 focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white">
+            <input type="number" id="reward-cost" placeholder="积分" class="border rounded-xl px-3 py-1.5 text-xs w-20 focus:outline-none focus:ring-2 focus:ring-yellow-400 bg-white">
+            <button onclick="addReward()" class="bg-yellow-500 hover:bg-yellow-600 text-white text-xs px-4 py-1.5 rounded-xl font-bold shadow transition whitespace-nowrap">➕ 添加奖品</button>
+          </div>
+          <div id="parent-rewards-manage-list" class="space-y-2 max-h-48 overflow-y-auto text-xs border-t border-yellow-200 pt-2">
             <!-- 动态渲染 -->
           </div>
         </div>
@@ -333,7 +333,7 @@
     const DEFAULT_MASTER_KEY = "$2a$10$z.bkMrpAmXGkRtj/YgBVyOGX2vzchhej/q2TCZznPaWUsSczskr5u";
 
     // 版本信息：每次部署前更新（版本规则见 CLAUDE.md）
-    const APP_VERSION = 'v1.4.1';
+    const APP_VERSION = 'v1.5.0';
     const APP_RELEASED_AT = '2026-12-19';
 
     // 试卷拍照识别配置（仅保存在本机 localStorage，不写入 appState，避免密钥同步到云端/备份）
@@ -572,6 +572,28 @@
         content.classList.add('hidden');
         icon.innerText = '展开设置 🔽';
       }
+    }
+
+    // 商城卡片内的心愿奖品管理：与商城放在一起，输入家长密码后原地展开
+    function toggleShopRewardsManage() {
+      const box = document.getElementById('shop-rewards-manage');
+      const btn = document.getElementById('shop-rewards-manage-btn');
+      if (!box) return;
+      if (box.classList.contains('hidden')) {
+        const inputPin = prompt('🔒 此操作需要家长权限，请输入家长管理密码：', '');
+        if (inputPin === null) return;
+        if (inputPin.trim() !== (appState.parentPin || '8888')) {
+          alert('❌ 密码错误，无法操作！');
+          return;
+        }
+        editingRewardIndex = -1;
+        box.classList.remove('hidden');
+      } else {
+        editingRewardIndex = -1;
+        box.classList.add('hidden');
+      }
+      if (btn) btn.innerText = box.classList.contains('hidden') ? '🔒 家长设置' : '收起设置 🔼';
+      renderState();
     }
 
     function saveNewPassword() {

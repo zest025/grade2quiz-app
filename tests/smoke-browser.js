@@ -460,6 +460,24 @@
   ensurePointsHistoryBaseline('启用积分明细前已有的积分');
   ok('ledger reconciliation is idempotent', appState.pointsHistory.length === 2, String(appState.pointsHistory.length));
 
+  // 14. 心愿奖品管理合并在商城内
+  const shopManageBox = document.getElementById('shop-rewards-manage');
+  ok('shop reward management lives inside shop', document.getElementById('shop-container').contains(shopManageBox) && document.getElementById('shop-container').contains(document.getElementById('reward-name')));
+  ok('top parent panel no longer has reward manager', !document.getElementById('parent-panel').contains(document.getElementById('parent-rewards-manage-list')));
+  ok('shop reward management hidden by default', shopManageBox.classList.contains('hidden'));
+  window.prompt = () => '0000';
+  toggleShopRewardsManage();
+  ok('shop reward management rejects wrong pin', shopManageBox.classList.contains('hidden'));
+  window.prompt = () => '8888';
+  toggleShopRewardsManage();
+  ok('shop reward management opens inline after pin', !shopManageBox.classList.contains('hidden') && document.getElementById('parent-settings-content').classList.contains('hidden'));
+  document.getElementById('reward-name').value = '新测试心愿';
+  document.getElementById('reward-cost').value = '8';
+  addReward();
+  ok('add reward from shop management works', appState.rewards.some(r => r.name === '新测试心愿' && r.cost === 8), JSON.stringify(appState.rewards));
+  toggleShopRewardsManage();
+  ok('shop reward management closes again', shopManageBox.classList.contains('hidden') && document.getElementById('shop-rewards-manage-btn').innerText.includes('家长设置'));
+
   const pre = document.createElement('pre');
   pre.id = 'test-results';
   pre.textContent = out.join('\n');
